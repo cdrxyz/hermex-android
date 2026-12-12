@@ -58,6 +58,7 @@ import com.uzairansar.hermex.ui.kanban.supportedKanbanLabScenarios
 import com.uzairansar.hermex.ui.localization.localizedString
 import com.uzairansar.hermex.ui.onboarding.OnboardingRoute
 import com.uzairansar.hermex.ui.panels.PanelsRoute
+import com.uzairansar.hermex.ui.security.AppLockGate
 import com.uzairansar.hermex.ui.sessions.SessionListRoute
 import com.uzairansar.hermex.ui.settings.SettingsRoute
 import com.uzairansar.hermex.ui.theme.HermexTheme
@@ -80,6 +81,9 @@ fun HermexApp(
     val authState by container.authRepository.state.collectAsStateWithLifecycle()
     val themeMode by container.localSettingsRepository.themeMode.collectAsStateWithLifecycle(
         initialValue = com.uzairansar.hermex.data.preferences.AppThemeMode.System,
+    )
+    val appearance by container.localSettingsRepository.appearancePreferences.collectAsStateWithLifecycle(
+        initialValue = com.uzairansar.hermex.data.preferences.AppearancePreferences(),
     )
     val hapticsEnabled by container.localSettingsRepository.hapticsEnabled.collectAsStateWithLifecycle(
         initialValue = true,
@@ -222,8 +226,12 @@ fun HermexApp(
         }
     }
 
-    HermexTheme(themeMode = themeMode) {
+    HermexTheme(themeMode = themeMode, appearance = appearance) {
         CompositionLocalProvider(LocalHermexHapticsEnabled provides hapticsEnabled) {
+            AppLockGate(
+                enabled = appearance.appLockEnabled,
+                timeoutSeconds = appearance.appLockTimeoutSeconds,
+            ) {
             NavHost(
                 navController = navController,
                 startDestination = if (authState is AuthState.LoggedIn) "sessions" else "onboarding",
@@ -545,6 +553,7 @@ fun HermexApp(
                             sessionId = requireNotNull(entry.arguments?.getString("sessionId")),
                             viewModelKey = "workspace:$activeServerKey:${entry.arguments?.getString("sessionId")}",
                             repository = container.workspaceRepository(server),
+                            hermesWorkspaceClient = container.hermesSession(server)?.workspace,
                             onBack = { navController.popBackStack() },
                         )
                     }
@@ -559,6 +568,7 @@ fun HermexApp(
                             sessionId = requireNotNull(entry.arguments?.getString("sessionId")),
                             viewModelKey = "git:$activeServerKey:${entry.arguments?.getString("sessionId")}",
                             repository = container.gitRepository(server),
+                            hermesGitClient = container.hermesSession(server)?.git,
                             onBack = { navController.popBackStack() },
                         )
                     }
@@ -617,6 +627,7 @@ fun HermexApp(
                         localSettingsRepository = container.localSettingsRepository,
                         cacheMaintenanceRepository = container.cacheMaintenanceRepository,
                         panelsRepository = server?.let { container.panelsRepository(it) },
+                        hermesSession = server?.let { container.hermesSession(it) },
                         authState = authState,
                         onBack = { navController.popBackStack() },
                         onOpenArchivedSessions = { navController.navigateSingleTop("sessions?showArchived=true") },
@@ -674,6 +685,7 @@ fun HermexApp(
                         }
                     }
                 }
+            }
             }
         }
     }

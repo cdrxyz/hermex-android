@@ -104,13 +104,19 @@ fun MarkdownText(
         )
         return
     }
-    StructuredMarkdownText(
-        markdown = markdown,
-        modifier = modifier,
-        wrapsCodeBlockLines = wrapsCodeBlockLines,
-        isStreaming = false,
-        streamedTextAnimationEnabled = streamedTextAnimationEnabled,
-    )
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        StructuredMarkdownText(
+            markdown = markdown,
+            modifier = Modifier.fillMaxWidth(),
+            wrapsCodeBlockLines = wrapsCodeBlockLines,
+            isStreaming = false,
+            streamedTextAnimationEnabled = streamedTextAnimationEnabled,
+        )
+        val previewBlocks = remember(markdown) { ChatUxPolicies.detectInlinePreviews(markdown) }
+        previewBlocks.take(3).forEach { block ->
+            InlineHtmlPreviewCard(block = block)
+        }
+    }
 }
 
 @Composable

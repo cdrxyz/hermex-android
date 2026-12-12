@@ -60,6 +60,9 @@ import com.uzairansar.hermex.core.network.bots.BotProfile
 import com.uzairansar.hermex.core.network.hermes.HermesAttachPhase
 import com.uzairansar.hermex.core.network.hermes.HermesConversationTarget
 import com.uzairansar.hermex.core.network.hermes.HermesServerSession
+import com.uzairansar.hermex.ui.chat.ChatUxPolicies
+import com.uzairansar.hermex.ui.chat.ContextBreakdownDialog
+import com.uzairansar.hermex.ui.chat.MarkdownText
 import com.uzairansar.hermex.ui.localization.localizedString
 import kotlinx.coroutines.launch
 
@@ -90,6 +93,7 @@ fun BotChatRoute(
     var lastSentText by remember { mutableStateOf<String?>(null) }
     var showWorkersDialog by remember { mutableStateOf(false) }
     var showEditSheet by remember { mutableStateOf(false) }
+    var showContextDialog by remember { mutableStateOf(false) }
     var actionError by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
 
@@ -196,6 +200,15 @@ fun BotChatRoute(
                     if (state.subagents.isNotEmpty()) {
                         TextButton(onClick = { showWorkersDialog = true }) {
                             Text("Workers (${state.subagents.size})")
+                        }
+                    }
+                    state.contextWindow?.let { cw ->
+                        val pct = ((cw.percentage ?: 0.0).toInt()).coerceIn(0, 100)
+                        TextButton(onClick = {
+                            scope.launch { runCatching { engine.loadContextBreakdown() } }
+                            showContextDialog = true
+                        }) {
+                            Text("$pct%")
                         }
                     }
                     TextButton(onClick = { onOpenScreen(profileName, false) }) {
@@ -415,20 +428,25 @@ fun BotChatRoute(
                     horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
                 ) {
                     if (!isUser && tools.isNotEmpty()) {
+                        val summary = remember(tools) {
+                            ChatUxPolicies.summarizeToolCalls(tools)
+                                .ifBlank { "Used ${tools.size} tool${if (tools.size == 1) "" else "s"}" }
+                        }
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                             modifier = Modifier.padding(bottom = 4.dp),
                         ) {
                             Text(
-                                "Used ${tools.size} tool${if (tools.size == 1) "" else "s"}: " +
-                                    tools.joinToString(", ") { it.name ?: "tool" }.take(80),
+                                summary,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
+                    val foldable = isUser && ChatUxPolicies.shouldFoldUserMessage(shownText)
+                    var userExpanded by remember(msg.id, shownText.length) { mutableStateOf(false) }
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = if (isUser) {
@@ -438,16 +456,31 @@ fun BotChatRoute(
                         },
                         modifier = Modifier.widthIn(max = 340.dp),
                     ) {
-                        Text(
-                            text = shownText.ifBlank { "…" },
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (isUser) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                            if (isUser) {
+                                Text(
+                                    text = shownText.ifBlank { "…" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = if (foldable && !userExpanded) {
+                                        ChatUxPolicies.LONG_USER_MESSAGE_COLLAPSED_LINES
+                                    } else {
+                                        Int.MAX_VALUE
+                                    },
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                                if (foldable) {
+                                    TextButton(onClick = { userExpanded = !userExpanded }) {
+                                        Text(if (userExpanded) "Show less" else "Show more")
+                                    }
+                                }
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
+                                MarkdownText(
+                                    markdown = shownText.ifBlank { "…" },
+                                    isStreaming = false,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -614,6 +647,18 @@ fun BotChatRoute(
                 }
             }
         }
+    }
+
+    if (showContextDialog) {
+        val breakdown = state.contextBreakdown ?: com.uzairansar.hermex.core.network.hermes.HermesContextBreakdown(
+            contextUsed = state.contextWindow?.tokensUsed,
+            contextMax = state.contextWindow?.contextLength,
+        )
+        ContextBreakdownDialog(
+            breakdown = breakdown,
+            promptCacheStatus = ChatUxPolicies.evaluatePromptCache(state.promptCacheWarmUntilEpochSeconds),
+            onDismiss = { showContextDialog = false },
+        )
     }
 
     if (showWorkersDialog) {

@@ -5,6 +5,8 @@ import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.uzairansar.hermex.core.model.ModelSummary
@@ -78,6 +80,36 @@ class LocalSettingsRepository(context: Context) {
 
     val themeMode: Flow<AppThemeMode> = dataStore.data.map { preferences ->
         AppThemeMode.fromStorageValue(preferences[THEME_MODE])
+    }
+
+    val appearancePreferences: Flow<AppearancePreferences> = dataStore.data.map { preferences ->
+        AppearancePreferences(
+            lightTheme = HermexColorTheme.fromStorageValue(preferences[LIGHT_COLOR_THEME]),
+            darkTheme = HermexColorTheme.fromStorageValue(preferences[DARK_COLOR_THEME]),
+            accent = HermexAccentSwatch.fromStorageValue(preferences[ACCENT_SWATCH]),
+            fontChoice = HermexFontChoice.fromStorageValue(preferences[FONT_CHOICE]),
+            textScale = (preferences[TEXT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.35f),
+            codeFontSizeSp = (preferences[CODE_FONT_SIZE_SP] ?: 13).coerceIn(10, 20),
+            thinkingSliderLook = ThinkingSliderLook.fromStorageValue(preferences[THINKING_SLIDER_LOOK]),
+            showPromptCacheTimer = preferences[SHOW_PROMPT_CACHE_TIMER] ?: false,
+            appLockEnabled = preferences[APP_LOCK_ENABLED] ?: false,
+            appLockTimeoutSeconds = preferences[APP_LOCK_TIMEOUT_SECONDS] ?: 60,
+        )
+    }
+
+    suspend fun setAppearancePreferences(prefs: AppearancePreferences) {
+        dataStore.edit { preferences ->
+            preferences[LIGHT_COLOR_THEME] = prefs.lightTheme.storageValue
+            preferences[DARK_COLOR_THEME] = prefs.darkTheme.storageValue
+            preferences[ACCENT_SWATCH] = prefs.accent.storageValue
+            preferences[FONT_CHOICE] = prefs.fontChoice.storageValue
+            preferences[TEXT_SCALE] = prefs.clampedTextScale()
+            preferences[CODE_FONT_SIZE_SP] = prefs.clampedCodeFontSizeSp()
+            preferences[THINKING_SLIDER_LOOK] = prefs.thinkingSliderLook.storageValue
+            preferences[SHOW_PROMPT_CACHE_TIMER] = prefs.showPromptCacheTimer
+            preferences[APP_LOCK_ENABLED] = prefs.appLockEnabled
+            preferences[APP_LOCK_TIMEOUT_SECONDS] = prefs.appLockTimeoutSeconds.coerceAtLeast(0)
+        }
     }
 
     val streamingSendBehavior: Flow<StreamingSendBehavior> = dataStore.data.map { preferences ->
@@ -431,6 +463,16 @@ class LocalSettingsRepository(context: Context) {
     private companion object {
         val MODEL_KEY_JSON = Json { ignoreUnknownKeys = true }
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val LIGHT_COLOR_THEME = stringPreferencesKey("appearance.lightColorTheme")
+        val DARK_COLOR_THEME = stringPreferencesKey("appearance.darkColorTheme")
+        val ACCENT_SWATCH = stringPreferencesKey("appearance.accentSwatch")
+        val FONT_CHOICE = stringPreferencesKey("appearance.fontChoice")
+        val TEXT_SCALE = floatPreferencesKey("appearance.textScale")
+        val CODE_FONT_SIZE_SP = intPreferencesKey("appearance.codeFontSizeSp")
+        val THINKING_SLIDER_LOOK = stringPreferencesKey("appearance.thinkingSliderLook")
+        val SHOW_PROMPT_CACHE_TIMER = booleanPreferencesKey("appearance.showPromptCacheTimer")
+        val APP_LOCK_ENABLED = booleanPreferencesKey("security.appLockEnabled")
+        val APP_LOCK_TIMEOUT_SECONDS = intPreferencesKey("security.appLockTimeoutSeconds")
         val STREAMING_SEND_BEHAVIOR = stringPreferencesKey("streamingSendBehavior")
         val DICTATION_PROVIDER_PREFERENCE = stringPreferencesKey("composerSTTProviderPreference")
         val TINTS_PRIMARY_ACTIONS_WITH_THEME_COLOR = booleanPreferencesKey("appearance.tintsPrimaryActionsWithThemeColor")

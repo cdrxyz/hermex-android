@@ -44,6 +44,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.uzairansar.hermex.core.model.GitDiffResponse
 import com.uzairansar.hermex.core.model.GitFileChange
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import com.uzairansar.hermex.core.network.hermes.HermesGitClient
 import com.uzairansar.hermex.data.repository.GitRepository
 import com.uzairansar.hermex.ui.theme.HermexCardShape
 import com.uzairansar.hermex.ui.theme.HermexIconButton
@@ -58,6 +69,8 @@ fun GitRoute(
     sessionId: String,
     viewModelKey: String = "git:$sessionId",
     repository: GitRepository,
+    hermesGitClient: HermesGitClient? = null,
+    workspaceCwd: String? = null,
     onBack: () -> Unit,
 ) {
     val viewModel: GitViewModel = viewModel(key = viewModelKey, factory = object : ViewModelProvider.Factory {
@@ -72,6 +85,11 @@ fun GitRoute(
         }
     })
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var reviewScope by remember { mutableStateOf(GitReviewScope.UNCOMMITTED) }
+    val viewedPaths = remember(sessionId) { mutableStateMapOf<String, Boolean>() }
+    val reviewComments = remember(sessionId) { mutableStateListOf<GitLineReviewComment>() }
+    var showCreatePrDialog by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -93,6 +111,25 @@ fun GitRoute(
                 onFetch = viewModel::fetch,
                 onPull = viewModel::pull,
                 onPush = viewModel::requestPush,
+            )
+            GitReviewScopeBar(
+                scope = reviewScope,
+                onSelectScope = { reviewScope = it },
+                viewedCount = state.files.count { f -> f.gitPath()?.let { viewedPaths[it] == true } == true },
+                totalCount = state.files.size,
+                canCreatePr = hermesGitClient != null && !workspaceCwd.isNullOrBlank(),
+                onOpenCreatePr = { showCreatePrDialog = true },
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            GitReviewCommentsBar(
+                comments = reviewComments,
+                onCopyPrompt = { prompt ->
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("Git Review", prompt))
+                    Toast.makeText(context, "Copied review comments", Toast.LENGTH_SHORT).show()
+                },
+                onClear = { reviewComments.clear() },
+                modifier = Modifier.padding(bottom = 8.dp),
             )
             if (state.isLoading) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -124,13 +161,39 @@ fun GitRoute(
                     )
                     state.files.take(MAX_RENDERED_GIT_FILES).forEach { file ->
                         val path = file.gitPath()
-                        GitFileRow(
-                            file = file,
-                            selected = path == state.selectedPath,
-                            checked = path != null && path in state.selectedPaths,
-                            onClick = { viewModel.selectFile(file) },
-                            onCheckedChange = { viewModel.togglePathSelection(file) },
+                        val isViewed = path != null && viewedPaths[path] == true
+                        val autoCollapsed = path != null && GitDiffReviewPolicy.shouldAutoCollapse(
+                            path = path,
+                            totalChangedLines = (file.additions ?: 0) + (file.deletions ?: 0),
                         )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                GitFileRow(
+                                    file = file,
+                                    selected = path == state.selectedPath,
+                                    checked = path != null && path in state.selectedPaths,
+                                    onClick = { viewModel.selectFile(file) },
+                                    onCheckedChange = { viewModel.togglePathSelection(file) },
+                                )
+                            }
+                            if (path != null) {
+                                TextButton(
+                                    onClick = { viewedPaths[path] = !isViewed },
+                                ) {
+                                    Text(
+                                        text = when {
+                                            isViewed -> "✓"
+                                            autoCollapsed -> "Folded"
+                                            else -> "Mark"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                            }
+                        }
                     }
                     if (state.files.size > MAX_RENDERED_GIT_FILES) {
                         Text(
@@ -176,6 +239,15 @@ fun GitRoute(
     }
 
     GitDialogs(state, viewModel)
+
+    if (showCreatePrDialog && hermesGitClient != null && !workspaceCwd.isNullOrBlank()) {
+        GitCreatePrDialog(
+            cwd = workspaceCwd,
+            branch = state.branch.orEmpty(),
+            hermesGitClient = hermesGitClient,
+            onDismiss = { showCreatePrDialog = false },
+        )
+    }
 }
 
 @Composable

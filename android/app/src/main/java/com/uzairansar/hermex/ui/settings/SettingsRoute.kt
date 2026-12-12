@@ -51,9 +51,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,6 +90,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.core.content.ContextCompat
 import com.uzairansar.hermex.R
+import com.uzairansar.hermex.core.network.hermes.HermesServerSession
+import com.uzairansar.hermex.data.preferences.AppearancePreferences
 import com.uzairansar.hermex.data.preferences.displayModelTitle
 import com.uzairansar.hermex.data.preferences.modelIdentifier
 import com.uzairansar.hermex.data.preferences.normalizedProvider
@@ -120,6 +124,7 @@ fun SettingsRoute(
     localSettingsRepository: LocalSettingsRepository,
     cacheMaintenanceRepository: CacheMaintenanceRepository? = null,
     panelsRepository: PanelsRepository?,
+    hermesSession: HermesServerSession? = null,
     authState: AuthState,
     onBack: () -> Unit,
     onOpenArchivedSessions: () -> Unit = {},
@@ -157,7 +162,14 @@ fun SettingsRoute(
     }
     var isAppIconPickerExpanded by rememberSaveable { mutableStateOf(false) }
     var showProviders by rememberSaveable { mutableStateOf(false) }
+    var showAppearanceStudio by rememberSaveable { mutableStateOf(false) }
+    var showHermesServerTools by rememberSaveable { mutableStateOf(false) }
+    var showMoveToHermes by rememberSaveable { mutableStateOf(false) }
     var appIconErrorMessage by remember { mutableStateOf<String?>(null) }
+    val appearancePrefs by localSettingsRepository.appearancePreferences.collectAsStateWithLifecycle(
+        initialValue = AppearancePreferences(),
+    )
+    val settingsScope = rememberCoroutineScope()
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         viewModel.handleResponseCompletionNotificationPermissionResult(granted)
     }
@@ -258,6 +270,33 @@ fun SettingsRoute(
                         value = state.tintPrimaryActionsWithThemeColor,
                         onValueChange = viewModel::setTintPrimaryActionsWithThemeColor,
                     )
+                    SettingsDivider()
+                    SettingsAccessoryRow(
+                        label = localizedString("Themes, Fonts & App Lock"),
+                        iconRes = com.uzairansar.hermex.R.drawable.ic_hermex_lock,
+                        onClick = { showAppearanceStudio = true },
+                    )
+                }
+            }
+            item {
+                SettingsSection(title = "Hermes Server") {
+                    if (hermesSession != null) {
+                        SettingsAccessoryRow(
+                            label = localizedString("Direct Hermes Tools & Diagnostics"),
+                            iconRes = com.uzairansar.hermex.R.drawable.ic_hermex_tools_wrench,
+                            onClick = { showHermesServerTools = true },
+                        )
+                        SettingsDivider()
+                    }
+                    SettingsAccessoryRow(
+                        label = localizedString("Move to Direct Hermes"),
+                        iconRes = com.uzairansar.hermex.R.drawable.ic_hermex_sparkles,
+                        onClick = { showMoveToHermes = true },
+                    )
+                }
+            }
+            item {
+                SettingsSection(title = "Appearance Extras") {
                     SettingsFootnote("Apply your header color to these primary buttons.")
                     SettingsDivider()
                     AppIconSettingsPicker(
@@ -675,6 +714,27 @@ fun SettingsRoute(
     }
     if (showProviders) {
         ProvidersDialog(state = state, onDismiss = { showProviders = false })
+    }
+    if (showAppearanceStudio) {
+        AppearanceCustomizationDialog(
+            current = appearancePrefs,
+            onUpdate = { updated ->
+                settingsScope.launch { localSettingsRepository.setAppearancePreferences(updated) }
+            },
+            onDismiss = { showAppearanceStudio = false },
+        )
+    }
+    if (showHermesServerTools && hermesSession != null) {
+        HermesServerToolsDialog(
+            hermesSession = hermesSession,
+            onDismiss = { showHermesServerTools = false },
+        )
+    }
+    if (showMoveToHermes) {
+        MoveToHermesDialog(
+            hermesSession = hermesSession,
+            onDismiss = { showMoveToHermes = false },
+        )
     }
 }
 
