@@ -6,6 +6,13 @@ This fork brings Android up to parity with upstream iOS Hermex (`uzairansaruzi/h
 v1.6–v2.6), including Direct Hermes / Hermes Webapp integration, Bot Mode, Group Bot
 Rooms, Bot Screen, and full chat/workspace/panel/appearance parity.
 
+## Install via Obtainium
+
+- **One-tap Obtainium Redirect URL:**  
+  `https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22xyz.cdr.hermex%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fcdrxyz%2Fhermex-android%22%2C%22author%22%3A%22cdrxyz%22%2C%22name%22%3A%22Hermex%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22%5C%5C%5C%5C.apk%24%5C%22%7D%22%2C%22overrideSource%22%3Anull%7D`
+- **Direct Obtainium URI:**  
+  `obtainium://app/%7B%22id%22%3A%22xyz.cdr.hermex%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fcdrxyz%2Fhermex-android%22%2C%22author%22%3A%22cdrxyz%22%2C%22name%22%3A%22Hermex%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22%5C%5C%5C%5C.apk%24%5C%22%7D%22%2C%22overrideSource%22%3Anull%7D`
+
 ## Build (Hermit)
 
 JDK 17, Gradle 9.6.1, and Android Command-Line Tools are pinned in the repository

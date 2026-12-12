@@ -2,43 +2,52 @@
 
 <img src="docs/assets/readme/hermex-icon.png" alt="Hermex app icon" width="96" />
 
-# Hermex for Android
+# Hermex for Android (`cdrxyz/hermex-android`)
 
-**A native Android client for controlling your self-hosted [Hermes](https://github.com/nesquena/hermes-webui) agent.**
+**A native Android client for controlling your self-hosted Direct Hermes / Hermes Webapp agent — with Bot Mode, Group Bot Rooms, Bot Screen, and legacy `hermes-webui` support.**
 
 Your server. Your phone. No middleman.
 
-[![Latest release](https://img.shields.io/github/v/release/Hungbocluaqua/hermex-android-port?label=release&color=2F6B4F)](https://github.com/Hungbocluaqua/hermex-android-port/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/cdrxyz/hermex-android?include_prereleases&label=release&color=2F6B4F)](https://github.com/cdrxyz/hermex-android/releases)
 [![Android 8+](https://img.shields.io/badge/Android-8%2B-3DDC84?logo=android&logoColor=white)](android/README.md)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.3-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack-Compose-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
 [![License: MIT](https://img.shields.io/badge/License-MIT-brightgreen.svg)](LICENSE)
 
-[![Download APK](https://img.shields.io/badge/Download-signed%20APK-2F6B4F?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Hungbocluaqua/hermex-android-port/releases/latest/download/app-release.apk)
+[![Obtainium](https://img.shields.io/badge/Install%20with-Obtainium-7C3AED?style=for-the-badge&logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22xyz.cdr.hermex%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fcdrxyz%2Fhermex-android%22%2C%22author%22%3A%22cdrxyz%22%2C%22name%22%3A%22Hermex%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22%5C%5C%5C%5C.apk%24%5C%22%7D%22%2C%22overrideSource%22%3Anull%7D)
+[![Download APK](https://img.shields.io/badge/Download-APK-2F6B4F?style=for-the-badge&logo=android&logoColor=white)](https://github.com/cdrxyz/hermex-android/releases)
 
-[Latest release](https://github.com/Hungbocluaqua/hermex-android-port/releases/latest) · [Android source](android/) · [Report a bug](https://github.com/Hungbocluaqua/hermex-android-port/issues) · [Contributing](CONTRIBUTING.md)
+[Releases](https://github.com/cdrxyz/hermex-android/releases) · [Android source](android/) · [Report a bug](https://github.com/cdrxyz/hermex-android/issues) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
-Hermex is a native Kotlin and Jetpack Compose port of the original SwiftUI app. It turns an Android phone into a mobile cockpit for a [hermes-webui](https://github.com/nesquena/hermes-webui) server running on hardware you control. The phone handles interaction; your server continues to run the agent, tools, models, and workspaces.
+Hermex (`xyz.cdr.hermex`) is a native Kotlin and Jetpack Compose Android client maintained by `cdrxyz`, bringing full parity with upstream iOS Hermex (v1.6–v2.6):
 
-- **Free and open source.** No subscriptions or in-app purchases.
-- **Private by design.** No analytics, tracking, hosted account, or third-party relay.
-- **Actually native.** Compose UI, Android notifications, share targets, shortcuts, widgets, encrypted local storage, and no WebView wrapper.
-- **Offline aware.** Recent sessions and messages remain available from the Room cache when the server cannot be reached.
-
-The original iPhone app is still maintained in this repository, but this README focuses on the Android port and its releases.
+- **Direct Hermes & Hermes Webapp native protocol.** Connects directly to `hermes serve`, `hermes dashboard`, or gateway-hosted Hermes Webapp over WebSocket JSON-RPC 2.0 — no `hermes-webui` required (while keeping legacy `hermes-webui` compatibility).
+- **Bot Mode, Group Bot Rooms & Bot Screen.** Multi-profile Bot Inbox with Desktop sections, canonical Bot Chats with `@` teammate mentions, multi-bot Group Rooms, and a native RFB 3.8 Bot Screen remote desktop viewer/takeover canvas.
+- **Private & native.** No analytics, tracking, or third-party relay; Compose UI, Android App Lock (`FLAG_SECURE` + screen lock), encrypted storage, shortcuts, widgets, and offline Room cache.
 
 ## Install Hermex
 
-Hermex is currently distributed as a signed APK through GitHub Releases and requires Android 8.0 (API 26) or newer.
+Hermex requires Android 8.0 (API 26) or newer and uses `applicationId = "xyz.cdr.hermex"` so it installs side-by-side without conflicting with upstream builds.
 
-1. Download the latest signed [`app-release.apk`](https://github.com/Hungbocluaqua/hermex-android-port/releases/latest/download/app-release.apk) on your Android device.
+### Option 1: Obtainium (Recommended — automatic updates)
+
+Tap the button or open the Obtainium import URL on your Android device with [Obtainium](https://github.com/ImranR98/Obtainium) installed:
+
+- **One-tap Import Link (GitHub / Browser):**  
+  `https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22xyz.cdr.hermex%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fcdrxyz%2Fhermex-android%22%2C%22author%22%3A%22cdrxyz%22%2C%22name%22%3A%22Hermex%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22%5C%5C%5C%5C.apk%24%5C%22%7D%22%2C%22overrideSource%22%3Anull%7D`
+- **Direct Obtainium URI:**  
+  `obtainium://app/%7B%22id%22%3A%22xyz.cdr.hermex%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fcdrxyz%2Fhermex-android%22%2C%22author%22%3A%22cdrxyz%22%2C%22name%22%3A%22Hermex%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22%5C%5C%5C%5C.apk%24%5C%22%7D%22%2C%22overrideSource%22%3Anull%7D`
+- **Manual Obtainium App Source URL:**  
+  Add `https://github.com/cdrxyz/hermex-android` in Obtainium and enable **Include prereleases**.
+
+### Option 2: Direct APK download
+
+1. Download the latest APK from [GitHub Releases](https://github.com/cdrxyz/hermex-android/releases) on your Android device.
 2. If prompted, allow your browser or file manager to install apps from that source.
-3. Open the APK and install Hermex. Future signed releases can be installed over the existing app.
-4. Enter your `hermes-webui` server URL and password during onboarding.
-
-The matching AAB and version-specific notes are available on the [latest release page](https://github.com/Hungbocluaqua/hermex-android-port/releases/latest) for store distribution and release verification; Android users should install the APK instead.
+3. Open the APK and install Hermex (`xyz.cdr.hermex`).
+4. Enter your Direct Hermes (`hermes serve` / Gateway Webapp) or legacy `hermes-webui` server address during onboarding.
 
 ## Android features
 
@@ -112,16 +121,11 @@ If onboarding cannot reach the server, verify that:
 
 ## Build the Android app
 
-The Android project lives in [`android/`](android/README.md). It targets API 36, supports API 26+, uses Java 17, Kotlin, Jetpack Compose, Material 3, Room, DataStore, OkHttp, and SSE.
+The Android project lives in [`android/`](android/README.md) and pins JDK 17, Gradle 9.6.1, and Android Command-Line Tools via [Hermit](https://cashapp.github.io/hermit/):
 
-Install JDK 17 and Android SDK Platform 36, then run from PowerShell:
-
-```powershell
-cd android
-$env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"
-$env:ANDROID_SDK_ROOT=$env:ANDROID_HOME
-./gradlew.bat testDebugUnitTest
-./gradlew.bat assembleDebug
+```bash
+./scripts/setup-android-sdk.sh
+./bin/gradle -p android testDebugUnitTest assembleDebug
 ```
 
 For broader validation:
