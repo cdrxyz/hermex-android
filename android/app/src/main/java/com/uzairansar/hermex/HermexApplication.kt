@@ -5,6 +5,9 @@ import com.uzairansar.hermex.core.network.HermesApiClient
 import com.uzairansar.hermex.core.network.HttpKanbanEventStreamingClient
 import com.uzairansar.hermex.core.network.PersistentCookieJar
 import com.uzairansar.hermex.core.network.SseStreamClient
+import com.uzairansar.hermex.core.network.hermes.HermesConnectionManager
+import com.uzairansar.hermex.core.network.hermes.HermesServerSession
+import com.uzairansar.hermex.core.network.hermes.ServerKind
 import com.uzairansar.hermex.data.db.HermexDatabase
 import com.uzairansar.hermex.data.db.ServerCacheOwnership
 import com.uzairansar.hermex.data.preferences.LocalSettingsRepository
@@ -12,6 +15,7 @@ import com.uzairansar.hermex.data.repository.AuthRepository
 import com.uzairansar.hermex.data.repository.CacheMaintenanceRepository
 import com.uzairansar.hermex.data.repository.ChatRepository
 import com.uzairansar.hermex.data.repository.GitRepository
+import com.uzairansar.hermex.data.repository.KanbanBrowseDataSource
 import com.uzairansar.hermex.data.repository.KanbanRepository
 import com.uzairansar.hermex.data.repository.PanelsRepository
 import com.uzairansar.hermex.data.repository.SessionRepository
@@ -72,7 +76,20 @@ class AppContainer(private val application: Application) {
     private val cacheOwnership = ServerCacheOwnership()
     val cacheMaintenanceRepository = CacheMaintenanceRepository(database.cacheDao(), cacheOwnership)
 
-    val authRepository = AuthRepository(
+    val hermesConnectionManager = HermesConnectionManager(
+        baseOkHttpClient = okHttpClient,
+        registry = registry,
+        onSignInRejected = { serverId, _ ->
+            val account = registry.snapshot.value.servers.firstOrNull { it.id == serverId }
+            val url = account?.urlString?.let { runCatching { okhttp3.HttpUrl.Companion.run { it.toHttpUrl() } }.getOrNull() }
+            if (url != null) {
+                val gen = authRepository.currentAuthGeneration(url)
+                applicationScope.launch { authRepository.handleUnauthorized(url, gen) }
+            }
+        },
+    )
+
+    val authRepository: AuthRepository = AuthRepository(
         registry = registry,
         clientFactory = ::apiClient,
         probeClientFactory = { baseUrl, headers ->
@@ -87,7 +104,16 @@ class AppContainer(private val application: Application) {
             StreamRecoveryService.clearServer(application, serverUrl)
             cacheOwnership.invalidateAndClear(serverUrl) { database.cacheDao().clearServer(serverUrl) }
         },
+        okHttpClient = okHttpClient,
+        hermesConnectionManager = hermesConnectionManager,
     )
+
+    fun hermesSession(baseUrl: HttpUrl): HermesServerSession? =
+        if (registry.serverKind(baseUrl) == ServerKind.HERMES) {
+            hermesConnectionManager.sessionFor(baseUrl)
+        } else {
+            null
+        }
 
     fun apiClient(baseUrl: HttpUrl): HermesApiClient {
         val authGeneration = authRepository.currentAuthGeneration(baseUrl)
@@ -114,6 +140,7 @@ class AppContainer(private val application: Application) {
             database.cacheDao(),
             cacheOwnership,
             exportDirectoryProvider = { application.createExportDirectory("session") },
+            hermesSession = hermesSession(baseUrl),
         )
 
     fun chatRepository(baseUrl: HttpUrl): ChatRepository {
@@ -133,12 +160,27 @@ class AppContainer(private val application: Application) {
                     registry.customHeaders(ServerRegistry.normalizedId(baseUrl))
                 },
             ),
+            hermesSession = hermesSession(baseUrl),
         )
     }
 
-    fun panelsRepository(baseUrl: HttpUrl): PanelsRepository = PanelsRepository(apiClient(baseUrl))
-    fun workspaceRepository(baseUrl: HttpUrl): WorkspaceRepository = WorkspaceRepository(apiClient(baseUrl))
-    fun kanbanRepository(baseUrl: HttpUrl): KanbanRepository {
+    fun panelsRepository(baseUrl: HttpUrl): PanelsRepository =
+        PanelsRepository(apiClient(baseUrl), hermesSession = hermesSession(baseUrl))
+
+    fun workspaceRepository(baseUrl: HttpUrl): WorkspaceRepository =
+        WorkspaceRepository(
+            client = apiClient(baseUrl),
+            hermesSession = hermesSession(baseUrl),
+            sessionCwdResolver = { sessionId ->
+                database.cacheDao()
+                    .cachedSessions(baseUrl.toString(), System.currentTimeMillis(), includeArchived = true)
+                    .firstOrNull { it.sessionId == sessionId }
+                    ?.workspace
+            },
+        )
+
+    fun kanbanRepository(baseUrl: HttpUrl): KanbanBrowseDataSource {
+        hermesSession(baseUrl)?.let { return it.kanban }
         val authGeneration = authRepository.currentAuthGeneration(baseUrl)
         return KanbanRepository(
             client = apiClient(baseUrl),
@@ -154,5 +196,16 @@ class AppContainer(private val application: Application) {
             ),
         )
     }
-    fun gitRepository(baseUrl: HttpUrl): GitRepository = GitRepository(apiClient(baseUrl))
+
+    fun gitRepository(baseUrl: HttpUrl): GitRepository =
+        GitRepository(
+            client = apiClient(baseUrl),
+            hermesSession = hermesSession(baseUrl),
+            sessionCwdResolver = { sessionId ->
+                database.cacheDao()
+                    .cachedSessions(baseUrl.toString(), System.currentTimeMillis(), includeArchived = true)
+                    .firstOrNull { it.sessionId == sessionId }
+                    ?.workspace
+            },
+        )
 }

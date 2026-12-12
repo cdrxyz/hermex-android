@@ -150,6 +150,7 @@ private fun OnboardingRouteContent(
         initialPage = initialPage,
         pageCount = { OnboardingFlowPolicy.PageCount },
     )
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var lastSettledPage by remember { mutableIntStateOf(initialPage) }
     var hasCopiedAgentPrompt by rememberSaveable { mutableStateOf(false) }
@@ -211,8 +212,21 @@ private fun OnboardingRouteContent(
                     else -> OnboardingConnectPage(
                         state = state,
                         onServerUrlChange = viewModel::updateServerUrl,
+                        onUsernameChange = viewModel::updateUsername,
                         onPasswordChange = viewModel::updatePassword,
                         onCustomHeadersChange = viewModel::updateCustomHeadersText,
+                        onSignInWithBrowser = {
+                            viewModel.signInWithBrowser { authorizeUrl ->
+                                val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(authorizeUrl)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                try {
+                                    context.startActivity(browserIntent)
+                                } catch (_: ActivityNotFoundException) {
+                                    throw IllegalStateException("No browser app available for sign-in.")
+                                }
+                            }
+                        },
                     )
                 }
             }
@@ -756,8 +770,10 @@ private fun TailscaleStep(
 private fun OnboardingConnectPage(
     state: OnboardingUiState,
     onServerUrlChange: (String) -> Unit,
+    onUsernameChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onCustomHeadersChange: (String) -> Unit,
+    onSignInWithBrowser: () -> Unit,
 ) {
     var isShowingAdvanced by rememberSaveable { mutableStateOf(false) }
     var showsCustomHeaders by remember { mutableStateOf(false) }
@@ -794,6 +810,27 @@ private fun OnboardingConnectPage(
                 keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri),
                 enabled = !state.isBusy,
             )
+            state.detectedServerLabel?.let { label ->
+                OnboardingStatusBanner(
+                    text = label,
+                    tint = if (state.isOpenHermesHost) OnboardingGold else OnboardingGreen,
+                    icon = if (state.isOpenHermesHost) {
+                        R.drawable.ic_hermex_exclamation_triangle
+                    } else {
+                        R.drawable.ic_hermex_check_circle
+                    },
+                )
+            }
+            if (state.detectedServerKind == com.uzairansar.hermex.core.network.hermes.ServerKind.HERMES && state.isPasswordRequired) {
+                OnboardingTextField(
+                    label = localizedString("Username"),
+                    icon = R.drawable.ic_lucide_user_round_cog,
+                    value = state.username,
+                    onValueChange = onUsernameChange,
+                    placeholder = "Optional username",
+                    enabled = !state.isBusy,
+                )
+            }
             if (state.isPasswordRequired) {
                 OnboardingTextField(
                     label = localizedString("Password"),
@@ -807,6 +844,20 @@ private fun OnboardingConnectPage(
                     ),
                     enabled = !state.isBusy,
                 )
+            }
+            if (state.offersBrowserSignIn) {
+                Button(
+                    onClick = onSignInWithBrowser,
+                    enabled = !state.isBusy && state.serverUrl.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = OnboardingShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = OnboardingGold,
+                        contentColor = Color.Black,
+                    ),
+                ) {
+                    Text(localizedString("Sign in with Browser"), fontWeight = FontWeight.SemiBold)
+                }
             }
         }
         Column(

@@ -14,10 +14,13 @@ import com.uzairansar.hermex.core.model.SessionUsageResponse
 import com.uzairansar.hermex.core.model.isConfirmedMutation
 import com.uzairansar.hermex.core.network.HermesApiClient
 import com.uzairansar.hermex.core.network.ApiError
+import com.uzairansar.hermex.core.network.hermes.HermesFailure
+import com.uzairansar.hermex.core.network.hermes.HermesServerSession
 import com.uzairansar.hermex.data.db.CacheDao
 import com.uzairansar.hermex.data.db.CachedSessionEntity
 import com.uzairansar.hermex.data.db.ServerCacheOwnership
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
 
 data class SessionPage(
@@ -35,6 +38,7 @@ class SessionRepository(
     private val cacheDao: CacheDao,
     private val cacheOwnership: ServerCacheOwnership,
     private val exportDirectoryProvider: (() -> File)? = null,
+    private val hermesSession: HermesServerSession? = null,
 ) {
     private val serverUrl = client.baseUrl.toString()
 
@@ -49,6 +53,16 @@ class SessionRepository(
         val cacheGeneration = cacheOwnership.generation(serverUrl)
         val now = System.currentTimeMillis()
         return try {
+            val hermes = hermesSession
+            if (hermes != null) {
+                val page = hermes.sessions.listSessions(includeArchived = includeArchived)
+                val entities = page.sessions.mapNotNull { CachedSessionEntity.from(serverUrl, it, now) }
+                cacheOwnership.writeIfCurrent(serverUrl, cacheGeneration) {
+                    if (entities.isNotEmpty()) cacheDao.upsertSessions(entities)
+                    cacheDao.maintenance(now)
+                }
+                return ResultState.Data(SessionPage(page.sessions, page.archivedCount))
+            }
             val response = client.sessions(
                 includeArchived = includeArchived,
                 archivedLimit = ARCHIVED_SYNC_LIMIT.takeIf { includeArchived },
@@ -78,24 +92,52 @@ class SessionRepository(
     }
 
     suspend fun searchSessions(query: String, content: Boolean = true, depth: Int = 5): SessionPage {
+        hermesSession?.let {
+            val found = it.sessions.searchSessions(query = query)
+            return SessionPage(found, found.size)
+        }
         val response = client.searchSessions(query, content, depth)
         return SessionPage(response.sessions.orEmpty(), response.count)
     }
 
-    suspend fun loadProjects(): List<ProjectSummary> = client.projects().projects.orEmpty()
-    suspend fun createProject(name: String, color: String?): ProjectMutationResponse = client.createProject(name, color)
+    suspend fun loadProjects(): List<ProjectSummary> =
+        hermesSession?.sessions?.loadProjects() ?: client.projects().projects.orEmpty()
+    suspend fun createProject(name: String, color: String?): ProjectMutationResponse =
+        hermesSession?.sessions?.createProject(name = name, folder = name, color = color) ?: client.createProject(name, color)
     suspend fun renameProject(projectId: String, name: String, color: String?): ProjectMutationResponse =
-        client.renameProject(projectId, name, color)
-    suspend fun deleteProject(projectId: String) = client.deleteProject(projectId)
+        hermesSession?.sessions?.updateProject(id = projectId, name = name, color = color) ?: client.renameProject(projectId, name, color)
+    suspend fun deleteProject(projectId: String): ProjectMutationResponse {
+        val hermes = hermesSession
+        return if (hermes != null) {
+            hermes.sessions.deleteProject(projectId)
+            ProjectMutationResponse(ok = true)
+        } else {
+            client.deleteProject(projectId)
+        }
+    }
 
-    suspend fun createSession(profile: String? = null): SessionMutationResponse =
-        client.newSession(NewSessionRequest(profile = profile?.trim()?.takeIf { it.isNotBlank() }))
+    suspend fun createSession(profile: String? = null): SessionMutationResponse {
+        val hermes = hermesSession
+        if (hermes != null) {
+            val gw = hermes.pool.forProfile(profile)
+            val created = com.uzairansar.hermex.core.network.hermes.HermesRpc(gw, hermes.connection)
+                .sessionCreate(profile = profile)
+            val key = created["stored_session_id"]?.let { (it as? JsonPrimitive)?.content }
+                ?: created["session_id"]?.let { (it as? JsonPrimitive)?.content }
+            return SessionMutationResponse(
+                ok = key != null,
+                session = key?.let { SessionSummary(sessionId = it, profile = profile) },
+            )
+        }
+        return client.newSession(NewSessionRequest(profile = profile?.trim()?.takeIf { it.isNotBlank() }))
+    }
 
     suspend fun usage(sessionId: String): SessionUsageResponse = client.sessionUsage(sessionId)
 
     suspend fun rename(sessionId: String, title: String): SessionMutationResponse {
         val cacheGeneration = cacheOwnership.generation(serverUrl)
-        val response = client.renameSession(sessionId, title)
+        val response = hermesSession?.sessions?.patchSessionMetadata(sessionId, null, "title", JsonPrimitive(title))
+            ?: client.renameSession(sessionId, title)
         if (response.isConfirmedMutation()) {
             cacheOwnership.writeIfCurrent(serverUrl, cacheGeneration) {
                 cacheDao.updateSessionTitle(serverUrl, sessionId, title)
@@ -115,7 +157,7 @@ class SessionRepository(
     }
 
     suspend fun delete(sessionId: String): SessionMutationResponse {
-        val response = client.deleteSession(sessionId)
+        val response = hermesSession?.sessions?.deleteSession(sessionId) ?: client.deleteSession(sessionId)
         if (response.isConfirmedMutation()) {
             cacheOwnership.invalidateAndClear(serverUrl) {
                 cacheDao.purgeSession(serverUrl, sessionId)
@@ -126,7 +168,8 @@ class SessionRepository(
 
     suspend fun pin(sessionId: String, pinned: Boolean): SessionMutationResponse {
         val cacheGeneration = cacheOwnership.generation(serverUrl)
-        val response = client.pinSession(sessionId, pinned)
+        val response = hermesSession?.sessions?.patchSessionMetadata(sessionId, null, "pinned", JsonPrimitive(pinned))
+            ?: client.pinSession(sessionId, pinned)
         if (response.isConfirmedMutation()) {
             cacheOwnership.writeIfCurrent(serverUrl, cacheGeneration) {
                 cacheDao.updateSessionPinned(serverUrl, sessionId, pinned)
@@ -137,7 +180,8 @@ class SessionRepository(
 
     suspend fun archive(sessionId: String, archived: Boolean): SessionMutationResponse {
         val cacheGeneration = cacheOwnership.generation(serverUrl)
-        val response = client.archiveSession(sessionId, archived)
+        val response = hermesSession?.sessions?.patchSessionMetadata(sessionId, null, "archived", JsonPrimitive(archived))
+            ?: client.archiveSession(sessionId, archived)
         if (response.isConfirmedMutation()) {
             cacheOwnership.writeIfCurrent(serverUrl, cacheGeneration) {
                 cacheDao.updateSessionArchived(serverUrl, sessionId, archived)
@@ -148,7 +192,11 @@ class SessionRepository(
 
     suspend fun move(sessionId: String, projectId: String?): SessionMutationResponse {
         val cacheGeneration = cacheOwnership.generation(serverUrl)
-        val response = client.moveSession(sessionId, projectId)
+        val response = if (hermesSession != null && !projectId.isNullOrBlank()) {
+            hermesSession.sessions.moveSessionWorkspace(sessionId, projectId)
+        } else {
+            client.moveSession(sessionId, projectId)
+        }
         if (response.isConfirmedMutation()) {
             cacheOwnership.writeIfCurrent(serverUrl, cacheGeneration) {
                 cacheDao.updateSessionProject(serverUrl, sessionId, projectId)
@@ -156,8 +204,13 @@ class SessionRepository(
         }
         return response
     }
-    suspend fun branch(sessionId: String, title: String? = null): SessionBranchResponse = client.branchSession(sessionId, title = title)
+    suspend fun branch(sessionId: String, title: String? = null): SessionBranchResponse =
+        hermesSession?.sessions?.branchSession(sessionId, title = title) ?: client.branchSession(sessionId, title = title)
     suspend fun duplicate(sessionId: String, title: String): SessionDuplicateResult {
+        hermesSession?.let {
+            val dup = it.sessions.duplicateSession(sessionId, title)
+            return SessionDuplicateResult(session = dup)
+        }
         val response = client.branchSession(sessionId, title = title)
         val duplicateId = response.sessionId?.takeIf { it.isNotBlank() }
             ?: return SessionDuplicateResult(
@@ -193,6 +246,8 @@ private const val ARCHIVED_SYNC_LIMIT = 2_000
 private fun Throwable.isCacheFallbackEligible(): Boolean = when (this) {
     is ApiError.Network -> true
     is ApiError.Http -> statusCode in setOf(408, 502, 503, 504)
+    is HermesFailure.Transport -> true
+    is HermesFailure.Http -> statusCode in setOf(408, 502, 503, 504)
     else -> false
 }
 

@@ -4,10 +4,24 @@ import com.uzairansar.hermex.core.network.ApiError
 import com.uzairansar.hermex.core.network.CustomHeader
 import com.uzairansar.hermex.core.network.HermesApiClient
 import com.uzairansar.hermex.core.network.PersistentCookieJar
+import com.uzairansar.hermex.core.network.hermes.HermesAddress
+import com.uzairansar.hermex.core.network.hermes.HermesAuthMode
+import com.uzairansar.hermex.core.network.hermes.HermesBrowserSignIn
+import com.uzairansar.hermex.core.network.hermes.HermesConnection
+import com.uzairansar.hermex.core.network.hermes.HermesConnectionManager
+import com.uzairansar.hermex.core.network.hermes.HermesFailure
+import com.uzairansar.hermex.core.network.hermes.HermesGatewayClient
+import com.uzairansar.hermex.core.network.hermes.HermesHeaders
+import com.uzairansar.hermex.core.network.hermes.HermesProbeResult
+import com.uzairansar.hermex.core.network.hermes.HermesServerCredentials
+import com.uzairansar.hermex.core.network.hermes.HermesTopology
+import com.uzairansar.hermex.core.network.hermes.ServerKind
 import com.uzairansar.hermex.core.network.isPrivateNetworkHost
 import com.uzairansar.hermex.core.network.requireAllowedServerTransport
 import com.uzairansar.hermex.data.secure.ServerAccount
 import com.uzairansar.hermex.data.secure.ServerRegistry
+import okhttp3.OkHttpClient
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -29,12 +43,26 @@ sealed interface AuthState {
     data class LoggedIn(val server: okhttp3.HttpUrl, val account: ServerAccount) : AuthState
 }
 
+sealed interface ServerProbeResult {
+    data class DirectHermes(
+        val url: okhttp3.HttpUrl,
+        val topology: HermesTopology,
+    ) : ServerProbeResult
+
+    data class LegacyWebUi(
+        val url: okhttp3.HttpUrl,
+        val authStatus: com.uzairansar.hermex.core.model.AuthStatusResponse,
+    ) : ServerProbeResult
+}
+
 class AuthRepository(
     private val registry: ServerRegistry,
     private val clientFactory: (okhttp3.HttpUrl) -> HermesApiClient,
     private val probeClientFactory: (okhttp3.HttpUrl, List<CustomHeader>) -> HermesApiClient = { url, _ -> clientFactory(url) },
     private val cookieJar: PersistentCookieJar,
     private val clearCachedServer: suspend (String) -> Unit = {},
+    private val okHttpClient: OkHttpClient? = null,
+    private val hermesConnectionManager: HermesConnectionManager? = null,
 ) {
     private val authGenerations = ConcurrentHashMap<String, AtomicLong>()
     private val accountSelectionGeneration = AtomicLong()
@@ -55,6 +83,124 @@ class AuthRepository(
         return testConnection(client)
     }
 
+    /**
+     * Address-first unified server probe matching iOS `OnboardingViewModel.detectHermes`:
+     * 1. Probes `GET <base>/api/status` for Direct Hermes (`hermes serve`, `hermes dashboard`, or Webapp).
+     * 2. Stops immediately on `InvalidHostHeader` or `AccessProxyBlocked` (never falls back to webui).
+     * 3. If not Hermes and URL has a subpath prefix, fails cleanly (webui is root-only).
+     * 4. Otherwise falls back to legacy `hermes-webui` (`GET /api/health` + `GET /api/auth/status`).
+     */
+    suspend fun probeServer(
+        serverUrlString: String,
+        customHeaders: List<CustomHeader> = emptyList(),
+    ): ServerProbeResult {
+        val hermesUrl = HermesAddress.parse(serverUrlString)
+        val validatedHeaders = HermesHeaders.validate(customHeaders)
+        val http = okHttpClient
+        if (http != null) {
+            when (val probe = HermesConnection.probe(hermesUrl, http, validatedHeaders)) {
+                is HermesProbeResult.HermesDetected -> return ServerProbeResult.DirectHermes(hermesUrl, probe.topology)
+                is HermesProbeResult.InvalidHostHeader -> throw HermesFailure.InvalidHostHeader(probe.detail)
+                is HermesProbeResult.AccessProxyBlocked -> throw HermesFailure.AccessProxyBlocked(probe.statusCode)
+                is HermesProbeResult.NotHermes -> {
+                    if (HermesAddress.hasSubpathPrefix(hermesUrl)) {
+                        throw IllegalStateException("Could not reach a Hermes server at ${hermesUrl}. Legacy hermes-webui does not support URL path prefixes.")
+                    }
+                }
+            }
+        }
+        val legacyUrl = normalizeServerUrl(serverUrlString)
+        val status = testConnection(probeClientFactory(legacyUrl, customHeaders))
+        return ServerProbeResult.LegacyWebUi(legacyUrl, status)
+    }
+
+    suspend fun configureDirectHermes(
+        serverUrlString: String,
+        authMode: HermesAuthMode,
+        username: String = "",
+        password: String = "",
+        customHeaders: List<CustomHeader> = emptyList(),
+        openBrowserForPkce: (suspend (authorizeUrl: String) -> Unit)? = null,
+        displayName: String? = null,
+        initials: String? = null,
+        headerLogoColorHex: String? = null,
+    ): ServerAccount {
+        val http = okHttpClient
+            ?: throw IllegalStateException("Direct Hermes connections require an HTTP client.")
+        val url = HermesAddress.parse(serverUrlString)
+        val validatedHeaders = HermesHeaders.validate(
+            customHeaders,
+            forBrowserSignIn = authMode == HermesAuthMode.BROWSER_PKCE,
+        )
+        val generation = advanceAuthGeneration(url)
+        return withAuthMutation(url) {
+            ensureCurrentAuthGeneration(url, generation)
+            val serverId = ServerRegistry.normalizedId(url)
+            val existingCreds = registry.hermesCredentials(serverId)
+            val connectionId = existingCreds?.connectionId ?: UUID.randomUUID().toString()
+
+            var workingCreds = HermesServerCredentials(
+                connectionId = connectionId,
+                authMode = authMode,
+                username = username.trim().takeIf { it.isNotEmpty() },
+                password = password.takeIf { authMode == HermesAuthMode.PASSWORD && it.isNotEmpty() },
+                installId = existingCreds?.installId,
+            )
+
+            val tempConn = HermesConnection(
+                baseUrl = url,
+                baseOkHttpClient = http,
+                credentialsProvider = { workingCreds },
+                credentialsUpdater = { updated -> workingCreds = updated },
+                customHeadersProvider = { validatedHeaders },
+            )
+
+            if (authMode == HermesAuthMode.BROWSER_PKCE) {
+                val launcher = openBrowserForPkce
+                    ?: throw IllegalStateException("Browser sign-in launcher is unavailable.")
+                val authCode = HermesBrowserSignIn().authorize(url, launcher)
+                val tokens = tempConn.exchangePkceCode(authCode.code, authCode.codeVerifier)
+                workingCreds = workingCreds.copy(
+                    oauthProvider = tokens.provider,
+                    oauthUserId = tokens.userId,
+                    oauthRefreshToken = tokens.refreshToken,
+                )
+            }
+
+            // Verify sign-in + topology + TOFU + version gate
+            tempConn.signIn(force = true)
+
+            // Verify at least one gateway WebSocket handshake succeeds before persisting
+            val verifySocket = HermesGatewayClient(tempConn, profileScope = null)
+            try {
+                verifySocket.connect()
+            } finally {
+                verifySocket.close()
+            }
+
+            ensureCurrentAuthGeneration(url, generation)
+            runCatching { clearCachedServer(url.toString()) }
+            ensureCurrentAuthGeneration(url, generation)
+            accountSelectionGeneration.incrementAndGet()
+            hermesConnectionManager?.evict(serverId)
+
+            val account = withSecureStorage {
+                registry.activate(
+                    url = url,
+                    displayName = displayName,
+                    initials = initials,
+                    headerLogoColorHex = headerLogoColorHex,
+                    customHeaders = validatedHeaders,
+                    loggedOut = false,
+                    kind = ServerKind.HERMES,
+                    hermesCredentials = workingCreds,
+                )
+            }
+            _state.value = AuthState.LoggedIn(url, account)
+            account
+        }
+    }
+
     private suspend fun testConnection(
         client: HermesApiClient,
     ): com.uzairansar.hermex.core.model.AuthStatusResponse {
@@ -63,7 +209,39 @@ class AuthRepository(
         return client.authStatus()
     }
 
-    suspend fun configure(serverUrlString: String, password: String, customHeaders: List<CustomHeader> = emptyList()) {
+    suspend fun configure(
+        serverUrlString: String,
+        password: String,
+        customHeaders: List<CustomHeader> = emptyList(),
+        username: String = "",
+    ) {
+        // Auto-detect Direct Hermes hosts first when an OkHttpClient is available
+        if (okHttpClient != null) {
+            val hermesUrl = runCatching { HermesAddress.parse(serverUrlString) }.getOrNull()
+            if (hermesUrl != null) {
+                val validated = HermesHeaders.validate(customHeaders)
+                when (val probe = HermesConnection.probe(hermesUrl, okHttpClient, validated)) {
+                    is HermesProbeResult.HermesDetected -> {
+                        val mode = if (probe.topology.authRequired) HermesAuthMode.PASSWORD else HermesAuthMode.OPEN
+                        configureDirectHermes(
+                            serverUrlString = serverUrlString,
+                            authMode = mode,
+                            username = username,
+                            password = password,
+                            customHeaders = validated,
+                        )
+                        return
+                    }
+                    is HermesProbeResult.InvalidHostHeader -> throw HermesFailure.InvalidHostHeader(probe.detail)
+                    is HermesProbeResult.AccessProxyBlocked -> throw HermesFailure.AccessProxyBlocked(probe.statusCode)
+                    is HermesProbeResult.NotHermes -> {
+                        if (HermesAddress.hasSubpathPrefix(hermesUrl)) {
+                            throw IllegalStateException("Could not reach a Hermes server at $hermesUrl.")
+                        }
+                    }
+                }
+            }
+        }
         val url = normalizeServerUrl(serverUrlString)
         val generation = advanceAuthGeneration(url)
         withAuthMutation(url) {
@@ -184,10 +362,20 @@ class AuthRepository(
     }
 
     suspend fun logout() {
-        val server = (_state.value as? AuthState.LoggedIn)?.server ?: return
+        val loggedIn = _state.value as? AuthState.LoggedIn ?: return
+        val server = loggedIn.server
         val generation = advanceAuthGeneration(server)
         withAuthMutation(server) {
             if (currentAuthGeneration(server) != generation) return@withAuthMutation
+            if (loggedIn.account.kind == ServerKind.HERMES) {
+                hermesConnectionManager?.evict(loggedIn.account.id)
+                withContext(NonCancellable) {
+                    if (currentAuthGeneration(server) == generation) {
+                        markLoggedOut(server)
+                    }
+                }
+                return@withAuthMutation
+            }
             val client = clientFactory(server)
             var cancellation: CancellationException? = null
             try {
@@ -222,6 +410,7 @@ class AuthRepository(
         withContext(NonCancellable + Dispatchers.IO) {
             withAuthMutation(url) {
                 // Keep the configured account and its session intact if durable cache cleanup fails.
+                hermesConnectionManager?.evict(id)
                 clearCachedServer(url.toString())
                 advanceAuthGeneration(url)
                 cookieJar.whileClearing(url) { cookieMutation ->
@@ -236,6 +425,29 @@ class AuthRepository(
     suspend fun validateRestoredSession(): Boolean {
         val restored = _state.value as? AuthState.LoggedIn ?: return false
         val generation = currentAuthGeneration(restored.server)
+        if (restored.account.kind == ServerKind.HERMES) {
+            val manager = hermesConnectionManager ?: return true
+            return try {
+                manager.sessionFor(restored.server).connection.signIn()
+                true
+            } catch (error: HermesFailure) {
+                when (error) {
+                    is HermesFailure.Unauthorized,
+                    is HermesFailure.SignInExpired,
+                    is HermesFailure.SignInChanged,
+                    is HermesFailure.DifferentHost,
+                    -> {
+                        invalidateRestoredSession(restored.server, generation)
+                        false
+                    }
+                    else -> true // Preserve offline access on transient transport errors
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                true
+            }
+        }
         val status = try {
             clientFactory(restored.server).authStatus()
         } catch (_: ApiError.Unauthorized) {
