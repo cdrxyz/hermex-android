@@ -20,11 +20,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.uzairansar.hermex"
+        applicationId = "xyz.cdr.hermex"
         minSdk = 26
         targetSdk = 36
-        versionCode = 33
-        versionName = "1.1.3"
+        versionCode = 35
+        versionName = "2.0.0-dev"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

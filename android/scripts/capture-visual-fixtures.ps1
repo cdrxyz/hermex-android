@@ -7,7 +7,7 @@ param(
 
     [string] $Serial,
 
-    [string] $PackageName = "com.uzairansar.hermex",
+    [string] $PackageName = "xyz.cdr.hermex",
 
     [ValidateSet("dark", "light")]
     [string] $Theme = "dark",

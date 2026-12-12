@@ -63,8 +63,11 @@ internal enum class AppIconChoice(
         aliasName = "AppIconDisco",
     );
 
+    internal fun componentClassName(): String =
+        "com.uzairansar.hermex.launcher.$aliasName"
+
     internal fun componentName(packageName: String): ComponentName =
-        ComponentName(packageName, "$packageName.launcher.$aliasName")
+        ComponentName(packageName, componentClassName())
 }
 
 internal enum class AppIconComponentState {

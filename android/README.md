@@ -1,20 +1,29 @@
-# Hermex Android
+# Hermex Android (`cdrxyz/hermex-android`)
 
-Native Android port of Hermex. This project intentionally mirrors the
-iOS app's contract-first shape: the server remains `hermes-webui`, and Android
-talks to the existing REST + SSE API.
+Native Android (Kotlin + Jetpack Compose) fork of Hermex maintained by `cdrxyz`
+(`applicationId = "xyz.cdr.hermex"`, installable side-by-side with upstream).
+This fork brings Android up to parity with upstream iOS Hermex (`uzairansaruzi/hermex`
+v1.6–v2.6), including Direct Hermes / Hermes Webapp integration, Bot Mode, Group Bot
+Rooms, Bot Screen, and full chat/workspace/panel/appearance parity.
 
-## Build
+## Build (Hermit)
 
-Install Android SDK platform 36, then run:
+JDK 17, Gradle 9.6.1, and Android Command-Line Tools are pinned in the repository
+via [Hermit](https://cashapp.github.io/hermit/). From the repository root:
 
-```powershell
-$env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"
-$env:ANDROID_SDK_ROOT=$env:ANDROID_HOME
-./gradlew.bat testDebugUnitTest
-./gradlew.bat assembleDebug
-./gradlew.bat assembleDebugAndroidTest
-./gradlew.bat bundleRelease
+```bash
+source bin/activate-hermit
+./scripts/setup-android-sdk.sh
+./bin/gradle -p android testDebugUnitTest lintDebug assembleDebug
+```
+
+Or without activating Hermit:
+
+```bash
+./scripts/setup-android-sdk.sh
+./bin/gradle -p android testDebugUnitTest assembleDebug
+./bin/gradle -p android assembleDebugAndroidTest
+./bin/gradle -p android bundleRelease
 ```
 
 On Windows, a malformed quoted entry in `PATH` can break Gradle's forked test

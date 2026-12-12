@@ -73,6 +73,14 @@ class AppIconManagerTest {
         assertEquals(setOf(AppIconChoice.Default), AppIconSelectionPolicy.enabledChoices(controller.states))
     }
 
+    @Test
+    fun launcherAliasClassNameUsesNamespaceIndependentlyOfApplicationId() {
+        assertEquals(
+            "com.uzairansar.hermex.launcher.AppIconDark",
+            AppIconChoice.Dark.componentClassName(),
+        )
+    }
+
     private fun defaultStates(): Map<AppIconChoice, AppIconComponentState> =
         AppIconChoice.entries.associateWith { AppIconComponentState.Default }
 }
