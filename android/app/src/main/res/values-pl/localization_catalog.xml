@@ -1352,46 +1352,75 @@
     <string name="l10n_b9cba9b2cbc1433d" formatted="false">"%lld zarchiwizowana sesja"</string>
     <string name="l10n_e926bfb2bfdf0fb3" formatted="false">"%lld zarchiwizowane sesje"</string>
     <string name="l10n_96c60816f79830c3" formatted="false">"+ New Group"</string>
+    <string name="l10n_330b18e999f64c42" formatted="false">"API Keys &amp; Environment"</string>
+    <string name="l10n_2bef525f9fb9b28c" formatted="false">"Accent Color"</string>
     <string name="l10n_a91bcce893b5de90" formatted="false">"Zawsze"</string>
+    <string name="l10n_155f0c85e6499af4" formatted="false">"App Lock"</string>
+    <string name="l10n_77e88c7d4b303226" formatted="false">"Appearance &amp; Security"</string>
+    <string name="l10n_8afee906b7d544df" formatted="false">"Authenticate with your device screen lock to continue."</string>
     <string name="l10n_e4327c3717b30d30" formatted="false">"Avatar Color"</string>
     <string name="l10n_4e86699259b96e04" formatted="false">"Avatar Shape"</string>
     <string name="l10n_b52b36b7269fbfc5" formatted="false">"Wstecz"</string>
     <string name="l10n_9d0de6c0ee2fc2e7" formatted="false">"Nie uda?o si? uruchomi? odzyskiwania strumienia w tle."</string>
+    <string name="l10n_5bef692e75b15e80" formatted="false">"Base Branch"</string>
     <string name="l10n_4ca88ea465a93d07" formatted="false">"Boty"</string>
+    <string name="l10n_eeaeca1bfe701dcf" formatted="false">"Breakdown by Category"</string>
     <string name="l10n_2df57c166c21b929" formatted="false">"Zatwierdź wybrane"</string>
+    <string name="l10n_8ab72a8e564ba45b" formatted="false">"Połączone aplikacje"</string>
     <string name="l10n_c31d1af0db3fe525" formatted="false">"Connection Setup Requested"</string>
+    <string name="l10n_a81ee7938005c3e5" formatted="false">"Context Files"</string>
     <string name="l10n_8fdb5e04fadec4fa" formatted="false">"Okno kontekstu"</string>
     <string name="l10n_0d090ae8a478f53d" formatted="false">"Continue without connecting"</string>
+    <string name="l10n_19d8df156e746d5d" formatted="false">"Copy Review"</string>
+    <string name="l10n_ba1ff366302feb76" formatted="false">"Copy Sanitized Support Details"</string>
     <string name="l10n_c2b5cadf49d51715" formatted="false">"Nie uda?o si? odczyta? niestandardowych nag??wk?w."</string>
     <string name="l10n_98de890b6fcd67b1" formatted="false">"Nie uda?o si? zresetowa? bezpiecznej pami?ci."</string>
+    <string name="l10n_edcbe5d02e197167" formatted="false">"Create GitHub Pull Request"</string>
+    <string name="l10n_ab28eff9ab283b80" formatted="false">"Create PR"</string>
+    <string name="l10n_68ff96249bafed3e" formatted="false">"Create as Draft PR"</string>
+    <string name="l10n_a1ff0ca9a1b7d1f1" formatted="false">"Dark Theme Palette"</string>
+    <string name="l10n_be7a6a372dcbe136" formatted="false">"Deep"</string>
     <string name="l10n_3e03ba9f00c2a255" formatted="false">"Usuń bota"</string>
     <string name="l10n_53577bb5df0ee9b6" formatted="false">"Odmów"</string>
     <string name="l10n_0f823faff3715544" formatted="false">"Describe It (AI Silhouette)"</string>
     <string name="l10n_dc3decbb93847518" formatted="false">"Szczegóły"</string>
+    <string name="l10n_79bf6282d484df13" formatted="false">"Direct Hermes Server"</string>
+    <string name="l10n_7ba2e48edf55fa4b" formatted="false">"Direct Hermes Tools &amp; Diagnostics"</string>
+    <string name="l10n_6c5877e67b6dc1b3" formatted="false">"Direct Hermes unlocks Bot Mode, Group Bot Rooms, Bot Screen, live WebSocket JSON-RPC streaming, and multi-profile workspaces without hermes-webui."</string>
     <string name="l10n_d8136ce64dbd8caf" formatted="false">"Rozwiąż"</string>
     <string name="l10n_5aead5463798bbac" formatted="false">"Disband Group Room?"</string>
     <string name="l10n_36fff63ccbcd7bf9" formatted="false">"Odrzuć"</string>
     <string name="l10n_2b647dcee2dbf997" formatted="false">"Duplikuj bota"</string>
     <string name="l10n_cd280a41f75884f7" formatted="false">"Edit Profile"</string>
     <string name="l10n_827cc12b1a2f9db4" formatted="false">"Edit queued message"</string>
+    <string name="l10n_9869e506c38f643f" formatted="false">"Expand"</string>
     <string name="l10n_97b695b9b9cfde36" formatted="false">"Wyraz twarzy"</string>
     <string name="l10n_663da9347806aa18" formatted="false">"Zmiany plików"</string>
+    <string name="l10n_7c00b825b228edb2" formatted="false">"Filter or search all files…"</string>
     <string name="l10n_96e578211aa29531" formatted="false">"Filtry"</string>
+    <string name="l10n_694eff06dde77fbe" formatted="false">"Font Family"</string>
+    <string name="l10n_026d98b516d4fa7a" formatted="false">"Force Restart"</string>
     <string name="l10n_da42b5abde02e6fd" formatted="false">"Group Chats"</string>
     <string name="l10n_23d5d7be76ca10d3" formatted="false">"Group Name"</string>
     <string name="l10n_7e8f49e9ce6f5c6c" formatted="false">"Oddaj"</string>
+    <string name="l10n_797828ed89b42ff5" formatted="false">"Hermes Update"</string>
+    <string name="l10n_b043579210b895b9" formatted="false">"Hermes Update &amp; Active Work"</string>
     <string name="l10n_1ce5eec83a4626a6" formatted="false">"Hermex nie m?g? otworzy? zaszyfrowanych danych konta. Resetowanie usunie z tego urz?dzenia zapisane serwery, pliki cookie logowania i niestandardowe nag??wki."</string>
+    <string name="l10n_26f2689f3e3f3407" formatted="false">"Hermex is Locked"</string>
     <string name="l10n_1343efa0a6f9f3be" formatted="false">"Host Desktop Plugin Required"</string>
     <string name="l10n_7f896a7c24b031ad" formatted="false">"Niezgodna odpowiedź Kanban"</string>
     <string name="l10n_975c9d57d4694086" formatted="false">"Install hermex-screen"</string>
     <string name="l10n_6a3c4fb38f44d13e" formatted="false">"Instructions (SOUL.md)"</string>
     <string name="l10n_ae5e35d842424ccd" formatted="false">"Zachowaj kontrolę"</string>
+    <string name="l10n_be14797577212acb" formatted="false">"Light Theme Palette"</string>
     <string name="l10n_4ac08d16b8e9e54b" formatted="false">"Load earlier messages"</string>
     <string name="l10n_7a4e49bc1d9b6a0e" formatted="false">"Wczytaj zdalny obraz"</string>
     <string name="l10n_3c23b77635ec141d" formatted="false">"MCP Servers"</string>
     <string name="l10n_319164b48d26f2c9" formatted="false">"Managed by another Hermes host (read-only)."</string>
     <string name="l10n_6371d5eb7e49ac72" formatted="false">"Message room… (@handle to address a bot)"</string>
     <string name="l10n_b1d5f68724eeb9cf" formatted="false">"Model Override (optional)"</string>
+    <string name="l10n_e384839202c00f8a" formatted="false">"Move to Direct Hermes"</string>
+    <string name="l10n_04a7470739d64ba4" formatted="false">"Move to Hermes Guide"</string>
     <string name="l10n_29019b0726241917" formatted="false">"Move to Section…"</string>
     <string name="l10n_2563f2298c5e7405" formatted="false">"Nazwa: wartość"</string>
     <string name="l10n_0d9d0df1102b9072" formatted="false">"Czekają na Ciebie"</string>
@@ -1400,15 +1429,24 @@
     <string name="l10n_7ae4b57d402504b4" formatted="false">"New section name"</string>
     <string name="l10n_8e9b4b2ecd534eb4" formatted="false">"No Section (Other chats)"</string>
     <string name="l10n_7d157e8badb2980b" formatted="false">"No active delegated workers."</string>
+    <string name="l10n_2d024a6137de715c" formatted="false">"No connected external apps configured."</string>
+    <string name="l10n_100d4a9ded8057e2" formatted="false">"No plugins reported by this host."</string>
     <string name="l10n_cf9b77061f7b3126" formatted="false">"Otwórz"</string>
     <string name="l10n_4bb80e0eb189c076" formatted="false">"Otwórz ekran"</string>
     <string name="l10n_98b8cca66cc8c83c" formatted="false">"Otwórz różnice"</string>
+    <string name="l10n_f5008e86123a7845" formatted="false">"PR Title"</string>
     <string name="l10n_bfa710ae1583142c" formatted="false">"Oczekujące pytania: %lld"</string>
+    <string name="l10n_ab2e26dd8b8868a3" formatted="false">"Wtyczki"</string>
+    <string name="l10n_557e9693be060e6b" formatted="false">"Plugins &amp; Marketplace"</string>
+    <string name="l10n_50f94286ba30706a" formatted="false">"Previous"</string>
     <string name="l10n_0c6cdb6be64eeef0" formatted="false">"Profile Handle (@slug)"</string>
+    <string name="l10n_6cf7452a3d92f0e8" formatted="false">"Licznik pamięci podręcznej promptu"</string>
+    <string name="l10n_363c815836663d85" formatted="false">"Pull Request created:"</string>
     <string name="l10n_d325fcd919384f39" formatted="false">"Dodaj do kolejki"</string>
     <string name="l10n_cf408b0b7f77a97a" formatted="false">"Queue paused after stopping"</string>
     <string name="l10n_409a421432653b85" formatted="false">"Nagrywanie notatki głosowej"</string>
     <string name="l10n_bcc228784b3895cc" formatted="false">"Rename Group Room"</string>
+    <string name="l10n_b0a5d5ce4b14e0d3" formatted="false">"Require screen lock after 60s in background and shield app switcher."</string>
     <string name="l10n_fdc37d196084ba7a" formatted="false">"Zresetuj bezpieczne dane"</string>
     <string name="l10n_6e617e4fc9da3de9" formatted="false">"Odpowiedź"</string>
     <string name="l10n_9bb88d619a219aa2" formatted="false">"Resume Queue"</string>
@@ -1416,14 +1454,18 @@
     <string name="l10n_29251fb4a89acc46" formatted="false">"Zapisywanie pamięci..."</string>
     <string name="l10n_5cc847f94fce7046" formatted="false">"Ekran"</string>
     <string name="l10n_6ae933486681ff9a" formatted="false">"Search Bots"</string>
+    <string name="l10n_d6243a43c6d68d3c" formatted="false">"Search Workspace Files"</string>
     <string name="l10n_0035e2d19c88a650" formatted="false">"Search bots or messages…"</string>
+    <string name="l10n_28576a1a5ad033ee" formatted="false">"Secret Value"</string>
     <string name="l10n_5c36abc75309eaa9" formatted="false">"Bezpieczna pami?? wymaga odzyskania"</string>
     <string name="l10n_1dfa53963abca0f4" formatted="false">"Wysyłanie notatki głosowej..."</string>
+    <string name="l10n_349b9ecf0cb626dd" formatted="false">"Serve Every Profile (Multiplex)"</string>
     <string name="l10n_ed2a7acac11f4394" formatted="false">"Adresy URL serwerów, niestandardowe nagłówki i pliki cookie są przechowywane w szyfrowanej pamięci Androida."</string>
     <string name="l10n_09ca55ca52d207f2" formatted="false">"Udostępnij"</string>
     <string name="l10n_fd0b781f3f8b8aa5" formatted="false">"Share host credentials"</string>
     <string name="l10n_e090d5372a7e21d6" formatted="false">"Short Description"</string>
     <string name="l10n_12f98a70d6319400" formatted="false">"Pokaż fragmenty odpowiedzi"</string>
+    <string name="l10n_52f9e752af689dbb" formatted="false">"Show warm/cold prompt cache countdown in chat."</string>
     <string name="l10n_7cdb45a0a913f5a9" formatted="false">"Logowanie nie powiod?o si?."</string>
     <string name="l10n_3da474537ac378c6" formatted="false">"Pomiń"</string>
     <string name="l10n_5045c352073c6282" formatted="false">"Skip remaining"</string>
@@ -1433,16 +1475,23 @@
     <string name="l10n_d4ae88ce0e3e1aa3" formatted="false">"Still there? Control hands back in 1 minute."</string>
     <string name="l10n_3e44c920427e845d" formatted="false">"Przełącz"</string>
     <string name="l10n_5b9999758913ccf9" formatted="false">"Przejmij"</string>
+    <string name="l10n_49fe0acc389aadaa" formatted="false">"Themes, Fonts &amp; App Lock"</string>
+    <string name="l10n_364ab14dbfbca36c" formatted="false">"Thinking Slider Look"</string>
     <string name="l10n_44fb1ac057085909" formatted="false">"This bot's main chat was replaced on another device. Tap Continue to write here."</string>
     <string name="l10n_447b0f5725152c20" formatted="false">"This permanently ends the group chat for all bots in the room."</string>
     <string name="l10n_343752bd8ab2209e" formatted="false">"This step requires your desktop app to respond before the bot can continue."</string>
+    <string name="l10n_c38c6c1f3a2743f8" formatted="false">"Tokeny"</string>
     <string name="l10n_a3ff37864f8acf79" formatted="false">"Zestawy narzędzi"</string>
     <string name="l10n_a04219d46480d458" formatted="false">"Type an answer…"</string>
     <string name="l10n_647d3dc84a2c8287" formatted="false">"Type text to send…"</string>
+    <string name="l10n_1526a17ee7570e62" formatted="false">"Odblokuj"</string>
     <string name="l10n_7298d7ed988425fb" formatted="false">"Usuń z przechowalni"</string>
+    <string name="l10n_7c107b40dc9b9c88" formatted="false">"Update Now"</string>
     <string name="l10n_728ae04e67246c99" formatted="false">"Username or Email"</string>
+    <string name="l10n_f93cc7e19dd8e88f" formatted="false">"Variable Name (e.g. OPENAI_API_KEY)"</string>
     <string name="l10n_435367d05b81fd7e" formatted="false">"Dyktowanie głosowe. Przytrzymaj, aby nagrać notatkę głosową."</string>
     <string name="l10n_16d2537aa0b50d70" formatted="false">"Watch live or take over pointer &amp; keyboard"</string>
+    <string name="l10n_a0b70b5f11e0036f" formatted="false">"Whole Workspace"</string>
     <string name="l10n_13b7bfcac438e273" formatted="false">"Pracuje…"</string>
     <string name="l10n_36883471dd652dfc" formatted="false">"YOLO (Session)"</string>
     <string name="l10n_9cf992d06586f7ca" formatted="false">"e.g. tiny owl with headphones"</string>

@@ -68,6 +68,7 @@ import androidx.core.content.FileProvider
 import androidx.core.content.ContextCompat
 import com.uzairansar.hermex.core.model.WorkspaceEntry
 import com.uzairansar.hermex.core.model.WorkspaceRoot
+import com.uzairansar.hermex.core.network.hermes.HermesWorkspaceClient
 import com.uzairansar.hermex.data.repository.WorkspaceRepository
 import com.uzairansar.hermex.ui.chat.MarkdownText
 import com.uzairansar.hermex.ui.createExportDirectory
@@ -88,6 +89,7 @@ fun WorkspaceRoute(
     sessionId: String,
     viewModelKey: String = "workspace:$sessionId",
     repository: WorkspaceRepository,
+    hermesWorkspaceClient: HermesWorkspaceClient? = null,
     onBack: () -> Unit,
 ) {
     val viewModel: WorkspaceViewModel = viewModel(key = viewModelKey, factory = object : ViewModelProvider.Factory {
@@ -105,6 +107,7 @@ fun WorkspaceRoute(
     val context = LocalContext.current
     val shareScope = rememberCoroutineScope()
     var pendingSavePath by rememberSaveable { mutableStateOf<String?>(null) }
+    var showWholeSearch by remember { mutableStateOf(false) }
     val saveFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { destination ->
         val pendingFile = pendingSavePath?.let(::File)
         pendingSavePath = null
@@ -173,10 +176,24 @@ fun WorkspaceRoute(
                 onOpenRoot = viewModel::openRoot,
                 canGoUp = state.currentPath != null,
             )
-            WorkspaceSearchBar(
-                searchText = state.searchText,
-                onSearchTextChange = viewModel::updateSearchText,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    WorkspaceSearchBar(
+                        searchText = state.searchText,
+                        onSearchTextChange = viewModel::updateSearchText,
+                    )
+                }
+                if (hermesWorkspaceClient != null) {
+                    HermexPillButton(
+                        label = localizedString("Search"),
+                        onClick = { showWholeSearch = true },
+                    )
+                }
+            }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f))
             state.error?.let {
                 Text(localizedString(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp))
@@ -244,6 +261,18 @@ fun WorkspaceRoute(
                 }
             }
         }
+    }
+
+    if (showWholeSearch && hermesWorkspaceClient != null) {
+        WorkspaceWholeSearchDialog(
+            cwd = state.roots.firstOrNull()?.path ?: state.currentPath.orEmpty(),
+            localEntries = state.entries,
+            hermesWorkspaceClient = hermesWorkspaceClient,
+            onSelectRelativePath = { rel ->
+                viewModel.open(WorkspaceEntry(name = rel.substringAfterLast('/'), path = rel, type = "file"))
+            },
+            onDismiss = { showWholeSearch = false },
+        )
     }
 }
 

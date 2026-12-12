@@ -417,13 +417,25 @@ class HermesGitClient(
         )
     }
 
-    suspend fun createPullRequest(cwd: String): String {
+    suspend fun createPullRequest(
+        cwd: String,
+        title: String? = null,
+        body: String? = null,
+        base: String? = null,
+        draft: Boolean = false,
+    ): String {
         val root = gitRoot(cwd) ?: throw HermesFailure.Http(400, "Not a Git repository.")
         return lockFor(root).withLock {
             try {
                 val obj = conn.postJson(
                     "/api/git/review/create-pr",
-                    buildJsonObject { put("path", root) },
+                    buildJsonObject {
+                        put("path", root)
+                        title?.takeIf { it.isNotBlank() }?.let { put("title", it) }
+                        body?.takeIf { it.isNotBlank() }?.let { put("body", it) }
+                        base?.takeIf { it.isNotBlank() }?.let { put("base", it) }
+                        if (draft) put("draft", true)
+                    },
                     deadline = HermesConnection.Deadline.PROVISIONING,
                 ).jsonObject
                 obj["url"]?.jsonPrimitive?.contentOrNull

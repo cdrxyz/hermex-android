@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uzairansar.hermex.data.preferences.AppThemeMode
+import com.uzairansar.hermex.data.preferences.AppearancePreferences
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.core.view.WindowCompat
 
@@ -161,6 +162,7 @@ fun HermexDarkContent(content: @Composable () -> Unit) {
 @Composable
 fun HermexTheme(
     themeMode: AppThemeMode = AppThemeMode.System,
+    appearance: AppearancePreferences = AppearancePreferences(),
     content: @Composable () -> Unit,
 ) {
     val darkTheme = when (themeMode) {
@@ -172,6 +174,37 @@ fun HermexTheme(
     val hazeState = rememberHazeState(blurEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
     val surfaceTokens = if (darkTheme) DarkHermexSurfaceTokens else LightHermexSurfaceTokens
     val view = LocalView.current
+
+    val palette = if (darkTheme) appearance.darkTheme else appearance.lightTheme
+    val accentColor = appearance.accent.color(darkTheme)
+    val activeColors = if (darkTheme) {
+        DarkColors.copy(
+            primary = accentColor,
+            background = Color(palette.darkBackground),
+            surface = Color(palette.darkSurface),
+            surfaceVariant = Color(palette.darkSurfaceVariant),
+        )
+    } else {
+        LightColors.copy(
+            primary = accentColor,
+            background = Color(palette.lightBackground),
+            surface = Color(palette.lightSurface),
+            surfaceVariant = Color(palette.lightSurfaceVariant),
+        )
+    }
+    val scale = appearance.clampedTextScale()
+    val fontFamily = appearance.fontChoice.composeFontFamily()
+    val activeTypography = HermexTypography.copy(
+        headlineLarge = HermexTypography.headlineLarge.copy(fontFamily = fontFamily, fontSize = HermexTypography.headlineLarge.fontSize * scale),
+        headlineMedium = HermexTypography.headlineMedium.copy(fontFamily = fontFamily, fontSize = HermexTypography.headlineMedium.fontSize * scale),
+        titleLarge = HermexTypography.titleLarge.copy(fontFamily = fontFamily, fontSize = HermexTypography.titleLarge.fontSize * scale),
+        titleMedium = HermexTypography.titleMedium.copy(fontFamily = fontFamily, fontSize = HermexTypography.titleMedium.fontSize * scale),
+        bodyLarge = HermexTypography.bodyLarge.copy(fontFamily = fontFamily, fontSize = HermexTypography.bodyLarge.fontSize * scale),
+        bodyMedium = HermexTypography.bodyMedium.copy(fontFamily = fontFamily, fontSize = HermexTypography.bodyMedium.fontSize * scale),
+        bodySmall = HermexTypography.bodySmall.copy(fontFamily = fontFamily, fontSize = HermexTypography.bodySmall.fontSize * scale),
+        labelMedium = HermexTypography.labelMedium.copy(fontFamily = fontFamily, fontSize = HermexTypography.labelMedium.fontSize * scale),
+        labelSmall = HermexTypography.labelSmall.copy(fontFamily = fontFamily, fontSize = HermexTypography.labelSmall.fontSize * scale),
+    )
 
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
@@ -189,8 +222,8 @@ fun HermexTheme(
     }
 
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
-        typography = HermexTypography,
+        colorScheme = activeColors,
+        typography = activeTypography,
         shapes = HermexShapes,
     ) {
         CompositionLocalProvider(
