@@ -2,6 +2,9 @@ package com.uzairansar.hermex.data.secure
 
 import com.uzairansar.hermex.core.network.CustomHeader
 import com.uzairansar.hermex.core.network.HermesJson
+import com.uzairansar.hermex.core.network.hermes.HermesAddress
+import com.uzairansar.hermex.core.network.hermes.HermesServerCredentials
+import com.uzairansar.hermex.core.network.hermes.ServerKind
 import com.uzairansar.hermex.core.network.sanitized
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +20,7 @@ data class ServerAccount(
     val initials: String,
     val headerLogoColorHex: String = "#FFD700",
     val customHeadersRef: String? = id,
+    val kind: ServerKind = ServerKind.WEBUI,
     val createdAtEpochMillis: Long = System.currentTimeMillis(),
     val updatedAtEpochMillis: Long = createdAtEpochMillis,
 )
@@ -37,6 +41,11 @@ class ServerRegistry(
 
     fun activeServer(): ServerAccount? = _snapshot.value.servers.firstOrNull { it.id == _snapshot.value.activeServerId }
 
+    fun serverKind(url: HttpUrl): ServerKind {
+        val id = normalizedId(url)
+        return _snapshot.value.servers.firstOrNull { it.id == id }?.kind ?: ServerKind.WEBUI
+    }
+
     @Synchronized
     fun activate(
         url: HttpUrl,
@@ -45,6 +54,8 @@ class ServerRegistry(
         headerLogoColorHex: String? = null,
         customHeaders: List<CustomHeader>? = null,
         loggedOut: Boolean? = null,
+        kind: ServerKind? = null,
+        hermesCredentials: HermesServerCredentials? = null,
     ): ServerAccount {
         ensureWritable()
         val id = normalizedId(url)
@@ -57,6 +68,7 @@ class ServerRegistry(
                 initials = initials?.trim()?.takeIf { it.isNotBlank() } ?: existing.initials,
                 headerLogoColorHex = headerLogoColorHex?.trim()?.takeIf { it.isNotBlank() }
                     ?: existing.headerLogoColorHex,
+                kind = kind ?: existing.kind,
                 updatedAtEpochMillis = System.currentTimeMillis(),
             )
             result = updated
@@ -71,11 +83,17 @@ class ServerRegistry(
                 displayName = displayName?.trim()?.takeIf { it.isNotBlank() } ?: url.host,
                 initials = initials?.trim()?.takeIf { it.isNotBlank() } ?: url.host.take(2).uppercase(),
                 headerLogoColorHex = headerLogoColorHex?.trim()?.takeIf { it.isNotBlank() } ?: "#FFD700",
+                kind = kind ?: ServerKind.WEBUI,
             )
             result = account
             current.copy(servers = current.servers + account, activeServerId = id)
         }
-        persist(updatedSnapshot, customHeaders?.let { id to it.sanitized() }, loggedOut?.let { id to it })
+        persist(
+            snapshot = updatedSnapshot,
+            customHeaders = customHeaders?.let { id to it.sanitized() },
+            loggedOut = loggedOut?.let { id to it },
+            hermesCredentials = hermesCredentials?.let { id to it },
+        )
         _snapshot.value = updatedSnapshot
         return result
     }
@@ -123,6 +141,7 @@ class ServerRegistry(
             additionalSecretMutation(current)
                 .minus(customHeadersKey(id))
                 .minus(loggedOutKey(id))
+                .minus(hermesCredentialsKey(id))
                 .plus(KEY to HermesJson.encodeToString(updated))
         }
         _snapshot.value = updated
@@ -158,6 +177,16 @@ class ServerRegistry(
         secretStore.putString(customHeadersKey(serverId), HermesJson.encodeToString(headers.sanitized()))
     }
 
+    fun hermesCredentials(serverId: String): HermesServerCredentials? =
+        secretStore.getString(hermesCredentialsKey(serverId))
+            ?.let { encoded -> runCatching { HermesJson.decodeFromString<HermesServerCredentials>(encoded) }.getOrNull() }
+
+    @Synchronized
+    fun saveHermesCredentials(serverId: String, credentials: HermesServerCredentials) {
+        ensureWritable()
+        secretStore.putString(hermesCredentialsKey(serverId), HermesJson.encodeToString(credentials))
+    }
+
     private fun load(): Result<ServerRegistrySnapshot> = runCatching {
         val encoded = secretStore.getString(KEY) ?: return@runCatching ServerRegistrySnapshot()
         HermesJson.decodeFromString<ServerRegistrySnapshot>(encoded).also { snapshot ->
@@ -179,6 +208,7 @@ class ServerRegistry(
         snapshot: ServerRegistrySnapshot,
         customHeaders: Pair<String, List<CustomHeader>>? = null,
         loggedOut: Pair<String, Boolean>? = null,
+        hermesCredentials: Pair<String, HermesServerCredentials>? = null,
     ) {
         secretStore.update { current ->
             var updated = current + (KEY to HermesJson.encodeToString(snapshot))
@@ -192,23 +222,21 @@ class ServerRegistry(
                     updated - loggedOutKey(serverId)
                 }
             }
+            hermesCredentials?.let { (serverId, creds) ->
+                updated = updated + (hermesCredentialsKey(serverId) to HermesJson.encodeToString(creds))
+            }
             updated
         }
     }
 
     private fun customHeadersKey(serverId: String) = "custom_headers::$serverId"
     private fun loggedOutKey(serverId: String) = "logged_out::$serverId"
+    private fun hermesCredentialsKey(serverId: String) = "hermes_creds::$serverId"
 
     companion object {
         private const val KEY = "servers"
         private const val LOGGED_OUT_VALUE = "true"
 
-        fun normalizedId(url: HttpUrl): String {
-            val builder = url.newBuilder()
-                .encodedPath("/")
-                .encodedQuery(null)
-                .fragment(null)
-            return builder.build().toString()
-        }
+        fun normalizedId(url: HttpUrl): String = HermesAddress.canonicalServerId(url)
     }
 }

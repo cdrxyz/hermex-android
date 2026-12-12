@@ -9,11 +9,18 @@ import com.uzairansar.hermex.core.model.ContextWindowSnapshot
 import com.uzairansar.hermex.core.model.ApprovalChoice
 import com.uzairansar.hermex.core.model.ApprovalPendingResponse
 import com.uzairansar.hermex.core.model.ApprovalRespondResponse
+import com.uzairansar.hermex.core.model.BackgroundStartResponse
+import com.uzairansar.hermex.core.model.BtwStartResponse
+import com.uzairansar.hermex.core.model.ChatCancelResponse
+import com.uzairansar.hermex.core.model.ChatSteerResponse
 import com.uzairansar.hermex.core.model.ClarificationPendingResponse
 import com.uzairansar.hermex.core.model.ClarificationRespondResponse
 import com.uzairansar.hermex.core.model.FileResponse
 import com.uzairansar.hermex.core.model.ModelSummary
 import com.uzairansar.hermex.core.model.NewSessionRequest
+import com.uzairansar.hermex.core.model.PendingApproval
+import com.uzairansar.hermex.core.model.PendingClarification
+import com.uzairansar.hermex.core.model.PersonalitySetResponse
 import com.uzairansar.hermex.core.model.PersonalitySummary
 import com.uzairansar.hermex.core.model.ProfilesResponse
 import com.uzairansar.hermex.core.model.ProfileSwitchResponse
@@ -40,16 +47,33 @@ import com.uzairansar.hermex.core.network.ApiError
 import com.uzairansar.hermex.core.network.SseEvent
 import com.uzairansar.hermex.core.network.SseReplayCursor
 import com.uzairansar.hermex.core.network.SseStreamClient
+import com.uzairansar.hermex.core.network.ToolStreamEvent
+import com.uzairansar.hermex.core.network.hermes.HermesBlockingPrompt
+import com.uzairansar.hermex.core.network.hermes.HermesConversationEngine
+import com.uzairansar.hermex.core.network.hermes.HermesConversationTarget
+import com.uzairansar.hermex.core.network.hermes.HermesFailure
+import com.uzairansar.hermex.core.network.hermes.HermesRpc
+import com.uzairansar.hermex.core.network.hermes.HermesServerSession
 import com.uzairansar.hermex.data.db.CacheDao
 import com.uzairansar.hermex.data.db.CachedMessageEntity
 import com.uzairansar.hermex.data.db.CachedSessionEntity
 import com.uzairansar.hermex.data.db.ServerCacheOwnership
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 private const val MESSAGE_PAGE_LIMIT = 50
+private const val HERMES_STREAM_PREFIX = "hermes-stream:"
 
 data class ChatSessionSnapshot(
     val messages: List<ChatMessage>,
@@ -83,10 +107,29 @@ class ChatRepository(
     private val cacheDao: CacheDao,
     private val cacheOwnership: ServerCacheOwnership,
     private val sse: SseStreamClient,
+    val hermesSession: HermesServerSession? = null,
 ) {
     val serverUrl: String = client.baseUrl.toString()
+    val isDirectHermes: Boolean get() = hermesSession != null
     private val streamEventIds = ConcurrentHashMap<String, String>()
     private val streamCacheGenerations = ConcurrentHashMap<String, Long>()
+    private val hermesConversations = ConcurrentHashMap<String, HermesConversationEngine>()
+
+    fun hermesConversation(sessionId: String): HermesConversationEngine? = hermesConversations[sessionId]
+
+    private fun getOrCreateHermesConversation(
+        sessionId: String,
+        profile: String? = null,
+    ): HermesConversationEngine {
+        val hermes = requireNotNull(hermesSession)
+        return hermesConversations.computeIfAbsent(sessionId) { key ->
+            hermes.createConversation(HermesConversationTarget.ExistingSession(profile = profile, sessionKey = key))
+        }
+    }
+
+    fun closeHermesConversation(sessionId: String) {
+        hermesConversations.remove(sessionId)?.close()
+    }
 
     suspend fun loadCachedSessionSnapshot(sessionId: String): ChatSessionSnapshot? =
         loadCachedSessionSnapshot(
@@ -99,6 +142,36 @@ class ChatRepository(
         val operationGeneration = cacheOwnership.generation(serverUrl)
         val now = System.currentTimeMillis()
         return try {
+            if (hermesSession != null) {
+                val engine = getOrCreateHermesConversation(sessionId)
+                val convState = engine.attach()
+                val detail = SessionDetail(
+                    sessionId = convState.storedSessionKey ?: sessionId,
+                    title = convState.title,
+                    workspace = convState.cwd,
+                    model = convState.model,
+                    modelProvider = convState.provider,
+                    profile = convState.profile,
+                    messages = convState.messages,
+                    isStreaming = convState.isRunning,
+                    activeStreamId = if (convState.isRunning) "$HERMES_STREAM_PREFIX${convState.storedSessionKey ?: sessionId}" else null,
+                )
+                cacheSessionSnapshot(sessionId, detail, convState.messages, now, operationGeneration)
+                return ResultState.Data(
+                    ChatSessionSnapshot(
+                        messages = convState.messages,
+                        hasOlderMessages = convState.hasOlderMessages,
+                        contextWindowSnapshot = convState.contextWindow,
+                        title = convState.title,
+                        workspace = convState.cwd,
+                        model = convState.model,
+                        modelProvider = convState.provider,
+                        profile = convState.profile,
+                        activeStreamId = if (convState.isRunning) "$HERMES_STREAM_PREFIX${convState.storedSessionKey ?: sessionId}" else null,
+                        isStreaming = convState.isRunning,
+                    ),
+                )
+            }
             val session = client.session(sessionId).session
                 ?: throw ApiError.InvalidResponse("The server did not return this conversation.")
             val messages = session.messages.orEmpty()
@@ -150,6 +223,37 @@ class ChatRepository(
         workspace: String? = null,
     ): String? {
         val operationGeneration = cacheOwnership.generation(serverUrl)
+        if (hermesSession != null) {
+            val resolvedProfile = profile?.name ?: profile?.displayName ?: profileName
+            val engine = if (sessionId.isNullOrBlank()) {
+                val created = hermesSession.createConversation(
+                    HermesConversationTarget.NewSession(
+                        profile = resolvedProfile,
+                        cwd = workspace,
+                        model = model?.id ?: model?.name,
+                        provider = model?.provider,
+                    ),
+                )
+                val attached = created.attach()
+                val key = attached.storedSessionKey ?: attached.runtimeSessionId ?: return null
+                hermesConversations[key] = created
+                created
+            } else {
+                getOrCreateHermesConversation(sessionId, resolvedProfile).also { eng ->
+                    if (eng.state.value.runtimeSessionId == null) eng.attach()
+                }
+            }
+            val attachmentPairs = attachments.mapNotNull { att ->
+                val path = att.path?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val mime = att.mime?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+                path to mime
+            }
+            engine.sendPrompt(text = message, attachments = attachmentPairs)
+            val resolvedKey = engine.state.value.storedSessionKey ?: sessionId ?: return null
+            val streamId = "$HERMES_STREAM_PREFIX$resolvedKey"
+            streamCacheGenerations[streamId] = operationGeneration
+            return streamId
+        }
         val streamId = client.chatStart(
             ChatStartRequest(
                 sessionId = sessionId,
@@ -166,13 +270,181 @@ class ChatRepository(
         return streamId
     }
 
-    fun stream(streamId: String, replayAfterSeq: Int? = null): Flow<SseEvent> =
-        sse.stream(client.streamUrl(streamId, replayAfterSeq)) { eventId ->
+    fun stream(streamId: String, replayAfterSeq: Int? = null): Flow<SseEvent> {
+        if (hermesSession != null && streamId.startsWith(HERMES_STREAM_PREFIX)) {
+            val sessionKey = streamId.removePrefix(HERMES_STREAM_PREFIX)
+            return streamDirectHermes(sessionKey)
+        }
+        return sse.stream(client.streamUrl(streamId, replayAfterSeq)) { eventId ->
             streamEventIds[streamId] = eventId
         }
+    }
 
-    suspend fun cancel(streamId: String) = client.chatCancel(streamId).also {
-        streamCacheGenerations.remove(streamId)
+    private fun streamDirectHermes(sessionKey: String): Flow<SseEvent> = channelFlow {
+        val hermes = requireNotNull(hermesSession)
+        val engine = getOrCreateHermesConversation(sessionKey)
+        val state = engine.state.value
+        val gw = hermes.pool.forProfile(state.profile)
+        var sawComplete = false
+        var sawIdle = false
+        gw.events.collect { event ->
+            val runtimeId = engine.state.value.runtimeSessionId
+            val storedKey = engine.state.value.storedSessionKey
+            if (event.sessionId != null && runtimeId != null &&
+                event.sessionId != runtimeId && event.sessionId != storedKey
+            ) {
+                return@collect
+            }
+            val p = event.payload
+            when (event.type) {
+                "message.delta" -> {
+                    val chunk = p["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    if (chunk.isNotEmpty()) send(SseEvent.Token(chunk))
+                }
+                "message.interim" -> {
+                    val text = p["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val already = p["already_streamed"]?.jsonPrimitive?.booleanOrNull
+                    if (text.isNotEmpty()) send(SseEvent.InterimAssistant(text, already))
+                }
+                "reasoning.delta" -> {
+                    val chunk = p["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    if (chunk.isNotEmpty()) send(SseEvent.Reasoning(chunk))
+                }
+                "tool.start" -> {
+                    send(
+                        SseEvent.ToolStarted(
+                            ToolStreamEvent(
+                                eventType = "tool",
+                                name = p["name"]?.jsonPrimitive?.contentOrNull,
+                                args = (p["args"] as? JsonObject) ?: (p["arguments"] as? JsonObject),
+                                toolCallId = p["tool_id"]?.jsonPrimitive?.contentOrNull,
+                            ),
+                        ),
+                    )
+                }
+                "tool.complete" -> {
+                    send(
+                        SseEvent.ToolCompleted(
+                            ToolStreamEvent(
+                                eventType = "tool_complete",
+                                name = p["name"]?.jsonPrimitive?.contentOrNull,
+                                preview = p["result"]?.let { if (it is JsonPrimitive) it.contentOrNull else it.toString() },
+                                duration = p["duration_s"]?.jsonPrimitive?.doubleOrNull,
+                                isError = p["is_error"]?.jsonPrimitive?.booleanOrNull,
+                                toolCallId = p["tool_id"]?.jsonPrimitive?.contentOrNull,
+                            ),
+                        ),
+                    )
+                }
+                "session.title" -> {
+                    send(SseEvent.Title(storedKey ?: sessionKey, p["title"]?.jsonPrimitive?.contentOrNull))
+                }
+                "approval.request" -> {
+                    val prompt = HermesConversationEngine.parseApprovalPrompt(p, p["prompt_id"]?.jsonPrimitive?.contentOrNull.orEmpty(), isCanonical = true)
+                    send(
+                        SseEvent.ApprovalPending(
+                            ApprovalPendingResponse(
+                                pending = PendingApproval(
+                                    approvalId = prompt.requestId,
+                                    id = prompt.requestId,
+                                    command = prompt.command ?: prompt.path ?: prompt.host,
+                                    description = prompt.description ?: prompt.label,
+                                ),
+                                pendingCount = 1,
+                            ),
+                        ),
+                    )
+                }
+                "clarify.request" -> {
+                    val prompt = HermesConversationEngine.parseClarifyPrompt(p, p["prompt_id"]?.jsonPrimitive?.contentOrNull.orEmpty(), isCanonical = true)
+                    send(
+                        SseEvent.ClarificationPending(
+                            ClarificationPendingResponse(
+                                pending = PendingClarification(
+                                    clarifyId = prompt.requestId,
+                                    question = prompt.question ?: prompt.questions.firstOrNull()?.question,
+                                    choicesOffered = prompt.choices.ifEmpty { prompt.questions.firstOrNull()?.choices },
+                                ),
+                                pendingCount = 1,
+                            ),
+                        ),
+                    )
+                }
+                "message.complete" -> {
+                    if (event.admissionId != null && event.executionGeneration == null) return@collect
+                    sawComplete = true
+                    val status = p["status"]?.jsonPrimitive?.contentOrNull
+                    if (status == "interrupted") {
+                        send(SseEvent.Cancelled(sessionId = storedKey ?: sessionKey))
+                        close()
+                    } else if (status == "error") {
+                        val msg = p["error"]?.jsonPrimitive?.contentOrNull ?: "Hermes turn failed."
+                        send(SseEvent.Error(message = msg, sessionId = storedKey ?: sessionKey))
+                        close()
+                    } else if (sawIdle) {
+                        val snap = engine.state.value
+                        send(
+                            SseEvent.Done(
+                                sessionId = storedKey ?: sessionKey,
+                                usage = snap.contextWindow,
+                                session = SessionDetail(
+                                    sessionId = storedKey ?: sessionKey,
+                                    title = snap.title,
+                                    workspace = snap.cwd,
+                                    model = snap.model,
+                                    modelProvider = snap.provider,
+                                    profile = snap.profile,
+                                    messages = snap.messages,
+                                ),
+                            ),
+                        )
+                        send(SseEvent.StreamEnd)
+                        close()
+                    }
+                }
+                "session.info" -> {
+                    if (p["running"]?.jsonPrimitive?.booleanOrNull == false) {
+                        sawIdle = true
+                        if (sawComplete) {
+                            val snap = engine.state.value
+                            send(
+                                SseEvent.Done(
+                                    sessionId = storedKey ?: sessionKey,
+                                    usage = snap.contextWindow,
+                                    session = SessionDetail(
+                                        sessionId = storedKey ?: sessionKey,
+                                        title = snap.title,
+                                        workspace = snap.cwd,
+                                        model = snap.model,
+                                        modelProvider = snap.provider,
+                                        profile = snap.profile,
+                                        messages = snap.messages,
+                                    ),
+                                ),
+                            )
+                            send(SseEvent.StreamEnd)
+                            close()
+                        }
+                    }
+                }
+                "error" -> {
+                    send(SseEvent.Error(message = p["message"]?.jsonPrimitive?.contentOrNull ?: "Hermes stream error.", sessionId = storedKey ?: sessionKey))
+                    close()
+                }
+            }
+        }
+    }
+
+    suspend fun cancel(streamId: String): ChatCancelResponse {
+        if (hermesSession != null && streamId.startsWith(HERMES_STREAM_PREFIX)) {
+            val sessionKey = streamId.removePrefix(HERMES_STREAM_PREFIX)
+            hermesConversations[sessionKey]?.stop(holdQueue = true)
+            streamCacheGenerations.remove(streamId)
+            return ChatCancelResponse(ok = true, cancelled = true)
+        }
+        return client.chatCancel(streamId).also {
+            streamCacheGenerations.remove(streamId)
+        }
     }
     suspend fun chatStreamStatus(streamId: String): SessionStatusResponse = client.chatStreamStatus(streamId)
     fun replayAfterSeq(streamId: String): Int? = SseReplayCursor.afterSeqFromEventId(streamEventIds[streamId])
@@ -180,9 +452,39 @@ class ChatRepository(
         streamEventIds.remove(streamId)
         streamCacheGenerations.remove(streamId)
     }
-    suspend fun steer(sessionId: String, text: String) = client.chatSteer(sessionId, text)
-    suspend fun startBtw(sessionId: String, question: String) = client.startBtw(sessionId, question)
-    suspend fun startBackground(sessionId: String, prompt: String) = client.startBackground(sessionId, prompt)
+    suspend fun steer(sessionId: String, text: String): ChatSteerResponse {
+        if (hermesSession != null) {
+            getOrCreateHermesConversation(sessionId).steer(text)
+            return ChatSteerResponse(accepted = true)
+        }
+        return client.chatSteer(sessionId, text)
+    }
+    suspend fun startBtw(sessionId: String, question: String): BtwStartResponse {
+        if (hermesSession != null) {
+            val eng = getOrCreateHermesConversation(sessionId)
+            val runtimeId = eng.state.value.runtimeSessionId ?: sessionId
+            val rpc = HermesRpc(hermesSession.pool.forProfile(eng.state.value.profile), hermesSession.connection)
+            val reply = rpc.promptBtw(runtimeId, question)
+            return BtwStartResponse(
+                sessionId = reply["session_id"]?.jsonPrimitive?.contentOrNull ?: runtimeId,
+                parentSessionId = sessionId,
+            )
+        }
+        return client.startBtw(sessionId, question)
+    }
+    suspend fun startBackground(sessionId: String, prompt: String): BackgroundStartResponse {
+        if (hermesSession != null) {
+            val eng = getOrCreateHermesConversation(sessionId)
+            val runtimeId = eng.state.value.runtimeSessionId ?: sessionId
+            val rpc = HermesRpc(hermesSession.pool.forProfile(eng.state.value.profile), hermesSession.connection)
+            val reply = rpc.promptBackground(runtimeId, prompt)
+            return BackgroundStartResponse(
+                taskId = reply["task_id"]?.jsonPrimitive?.contentOrNull,
+                sessionId = runtimeId,
+            )
+        }
+        return client.startBackground(sessionId, prompt)
+    }
     suspend fun backgroundStatus(sessionId: String) = client.backgroundStatus(sessionId)
     suspend fun submitGoal(
         sessionId: String,
@@ -317,37 +619,144 @@ class ChatRepository(
     ).session
 
     suspend fun approvalPending(sessionId: String): ApprovalPendingResponse = client.approvalPending(sessionId)
-    suspend fun respondApproval(sessionId: String, choice: ApprovalChoice, approvalId: String?): ApprovalRespondResponse =
-        client.respondApproval(sessionId, choice, approvalId)
+    suspend fun respondApproval(sessionId: String, choice: ApprovalChoice, approvalId: String?): ApprovalRespondResponse {
+        if (hermesSession != null) {
+            val eng = getOrCreateHermesConversation(sessionId)
+            val prompt = eng.state.value.blockingPrompts
+                .filterIsInstance<HermesBlockingPrompt.Approval>()
+                .firstOrNull { approvalId == null || it.requestId == approvalId }
+                ?: HermesBlockingPrompt.Approval(requestId = approvalId.orEmpty())
+            val choiceWire = when (choice) {
+                ApprovalChoice.Once -> "once"
+                ApprovalChoice.Session -> "session"
+                ApprovalChoice.Always -> "always"
+                ApprovalChoice.Deny -> "deny"
+            }
+            eng.answerApproval(prompt, choiceWire)
+            return ApprovalRespondResponse(ok = true, choice = choice)
+        }
+        return client.respondApproval(sessionId, choice, approvalId)
+    }
     suspend fun clarificationPending(sessionId: String): ClarificationPendingResponse = client.clarifyPending(sessionId)
-    suspend fun respondClarification(sessionId: String, response: String, clarifyId: String?): ClarificationRespondResponse =
-        client.respondClarification(sessionId, response, clarifyId)
-    suspend fun upload(sessionId: String, file: File, mimeType: String?) = client.upload(sessionId, file, mimeType)
-    suspend fun transcribe(file: File): TranscribeResponse = client.transcribe(file)
-    suspend fun transcriptMediaData(sessionId: String, reference: TranscriptMediaReference): ByteArray =
-        client.transcriptMediaData(reference, sessionId)
-    suspend fun attachmentFile(sessionId: String, path: String): FileResponse = client.file(sessionId, path)
-    suspend fun synthesizeSpeech(text: String, voice: String = "en-US-AriaNeural"): ByteArray =
-        client.synthesizeSpeech(text, voice)
-    suspend fun models(): List<ModelSummary> = client.models().flattenedModels
+    suspend fun respondClarification(sessionId: String, response: String, clarifyId: String?): ClarificationRespondResponse {
+        if (hermesSession != null) {
+            val eng = getOrCreateHermesConversation(sessionId)
+            val prompt = eng.state.value.blockingPrompts
+                .filterIsInstance<HermesBlockingPrompt.Clarify>()
+                .firstOrNull { clarifyId == null || it.requestId == clarifyId }
+                ?: HermesBlockingPrompt.Clarify(requestId = clarifyId.orEmpty())
+            eng.answerClarifySingle(prompt, response)
+            return ClarificationRespondResponse(ok = true)
+        }
+        return client.respondClarification(sessionId, response, clarifyId)
+    }
+    suspend fun upload(sessionId: String, file: File, mimeType: String?): UploadResponse {
+        if (hermesSession != null) {
+            val bytes = file.readBytes()
+            val resolvedMime = mimeType ?: "application/octet-stream"
+            return if (resolvedMime.startsWith("image/", ignoreCase = true)) {
+                val uploaded = hermesSession.audioAndMedia.uploadImage(file.name, bytes, resolvedMime)
+                UploadResponse(filename = file.name, path = uploaded.path, mime = uploaded.mimeType, size = bytes.size.toLong(), isImage = true)
+            } else {
+                val eng = getOrCreateHermesConversation(sessionId)
+                val runtimeId = eng.state.value.runtimeSessionId ?: sessionId
+                val attached = hermesSession.audioAndMedia.attachDocument(runtimeId, file.name, bytes, resolvedMime, eng.state.value.profile)
+                UploadResponse(filename = file.name, path = attached.path, mime = resolvedMime, size = bytes.size.toLong(), isImage = false)
+            }
+        }
+        return client.upload(sessionId, file, mimeType)
+    }
+    suspend fun transcribe(file: File): TranscribeResponse {
+        if (hermesSession != null) {
+            return hermesSession.audioAndMedia.transcribeAudio(file.readBytes(), "audio/mp4")
+        }
+        return client.transcribe(file)
+    }
+    suspend fun transcriptMediaData(sessionId: String, reference: TranscriptMediaReference): ByteArray {
+        if (hermesSession != null) {
+            return hermesSession.workspace.downloadFile(path = reference.rawReference, sessionId = sessionId).bytes
+        }
+        return client.transcriptMediaData(reference, sessionId)
+    }
+    suspend fun attachmentFile(sessionId: String, path: String): FileResponse {
+        if (hermesSession != null) {
+            val cwd = hermesConversations[sessionId]?.state?.value?.cwd ?: ""
+            return hermesSession.workspace.readTextFile(cwd, path)
+        }
+        return client.file(sessionId, path)
+    }
+    suspend fun synthesizeSpeech(text: String, voice: String = "en-US-AriaNeural"): ByteArray {
+        if (hermesSession != null) {
+            return hermesSession.audioAndMedia.speakText(text)
+        }
+        return client.synthesizeSpeech(text, voice)
+    }
+    suspend fun models(): List<ModelSummary> {
+        if (hermesSession != null) {
+            val rpc = HermesRpc(hermesSession.pool.shared(), hermesSession.connection)
+            return PanelsRepository.mapHermesModelCatalog(rpc.modelOptions()).flattenedModels
+        }
+        return client.models().flattenedModels
+    }
     suspend fun commands() = client.commands().commands.orEmpty()
-    suspend fun profilesResponse(): ProfilesResponse = client.profiles()
-    suspend fun profiles(): List<ProfileSummary> = client.profiles().profiles.orEmpty()
-    suspend fun skills(): List<SkillSummary> = client.skills().skills.orEmpty()
-    suspend fun personalities(): List<PersonalitySummary> = client.personalities().personalities.orEmpty()
-    suspend fun setPersonality(sessionId: String, name: String) = client.setPersonality(sessionId, name)
+    suspend fun profilesResponse(): ProfilesResponse {
+        if (hermesSession != null) {
+            val rpc = HermesRpc(hermesSession.pool.shared(), hermesSession.connection)
+            val active = hermesSession.sessions.activeProfile()
+            val list = (rpc.profilesList(false)["profiles"] as? JsonArray)?.mapNotNull { elem ->
+                val p = elem as? JsonObject ?: return@mapNotNull null
+                val name = p["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                ProfileSummary(name = name, displayName = p["display_name"]?.jsonPrimitive?.contentOrNull ?: name, isActive = name == active)
+            }.orEmpty()
+            return ProfilesResponse(profiles = list, active = active)
+        }
+        return client.profiles()
+    }
+    suspend fun profiles(): List<ProfileSummary> = profilesResponse().profiles.orEmpty()
+    suspend fun skills(): List<SkillSummary> =
+        hermesSession?.skills?.listSkills() ?: client.skills().skills.orEmpty()
+    suspend fun personalities(): List<PersonalitySummary> =
+        if (hermesSession != null) emptyList() else client.personalities().personalities.orEmpty()
+    suspend fun setPersonality(sessionId: String, name: String): PersonalitySetResponse {
+        if (hermesSession != null) {
+            getOrCreateHermesConversation(sessionId).setPersonality(name)
+            return PersonalitySetResponse(ok = true, personality = name)
+        }
+        return client.setPersonality(sessionId, name)
+    }
     suspend fun switchProfile(profile: ProfileSummary): ProfileSwitchResponse {
         val name = requireNotNull(profile.name?.takeIf { it.isNotBlank() }) {
             "The server did not provide a profile name."
+        }
+        if (hermesSession != null) {
+            return ProfileSwitchResponse(active = name)
         }
         val response = client.switchProfile(name)
         require(response.error.isNullOrBlank()) { response.error ?: "Could not switch profile." }
         return response
     }
-    suspend fun reasoning(model: ModelSummary?): ReasoningResponse = client.reasoning(model?.id ?: model?.name, model?.provider)
-    suspend fun workspaces(): WorkspacesResponse = client.workspaces()
-    suspend fun workspaceSuggestions(prefix: String): List<String> = client.workspaceSuggestions(prefix).suggestions.orEmpty()
+    suspend fun reasoning(model: ModelSummary?): ReasoningResponse =
+        if (hermesSession != null) ReasoningResponse(
+            supportsReasoningEffort = true,
+            supportedEfforts = listOf("none", "minimal", "low", "medium", "high", "xhigh", "max"),
+        )
+        else client.reasoning(model?.id ?: model?.name, model?.provider)
+    suspend fun workspaces(): WorkspacesResponse {
+        if (hermesSession != null) {
+            val roots = hermesSession.sessions.loadProjects().mapNotNull { p ->
+                p.name?.let { com.uzairansar.hermex.core.model.WorkspaceRoot(path = it, name = it) }
+            }
+            return WorkspacesResponse(workspaces = roots)
+        }
+        return client.workspaces()
+    }
+    suspend fun workspaceSuggestions(prefix: String): List<String> =
+        if (hermesSession != null) emptyList() else client.workspaceSuggestions(prefix).suggestions.orEmpty()
     suspend fun setReasoning(effort: String, model: ModelSummary?) {
+        if (hermesSession != null) {
+            hermesConversations.values.firstOrNull()?.setReasoningEffort(effort)
+            return
+        }
         client.setReasoning(effort, model?.id ?: model?.name, model?.provider)
     }
 
