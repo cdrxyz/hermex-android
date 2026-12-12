@@ -1351,38 +1351,99 @@
     <string name="l10n_e972ad1daa70f255" formatted="false">"Tu agente Hermes, accesible desde Android a través de Tailscale."</string>
     <string name="l10n_b9cba9b2cbc1433d" formatted="false">"%lld sesión archivada"</string>
     <string name="l10n_e926bfb2bfdf0fb3" formatted="false">"%lld sesiones archivadas"</string>
+    <string name="l10n_96c60816f79830c3" formatted="false">"+ New Group"</string>
     <string name="l10n_a91bcce893b5de90" formatted="false">"Siempre"</string>
+    <string name="l10n_e4327c3717b30d30" formatted="false">"Avatar Color"</string>
+    <string name="l10n_4e86699259b96e04" formatted="false">"Avatar Shape"</string>
     <string name="l10n_b52b36b7269fbfc5" formatted="false">"Atrás"</string>
     <string name="l10n_9d0de6c0ee2fc2e7" formatted="false">"No se pudo iniciar la recuperaci?n de la transmisi?n en segundo plano."</string>
+    <string name="l10n_4ca88ea465a93d07" formatted="false">"Bots"</string>
     <string name="l10n_2df57c166c21b929" formatted="false">"Confirmar selección"</string>
+    <string name="l10n_c31d1af0db3fe525" formatted="false">"Connection Setup Requested"</string>
     <string name="l10n_8fdb5e04fadec4fa" formatted="false">"Ventana de contexto"</string>
+    <string name="l10n_0d090ae8a478f53d" formatted="false">"Continue without connecting"</string>
     <string name="l10n_c2b5cadf49d51715" formatted="false">"No se pudieron interpretar los encabezados personalizados."</string>
     <string name="l10n_98de890b6fcd67b1" formatted="false">"No se pudo restablecer el almacenamiento seguro."</string>
+    <string name="l10n_3e03ba9f00c2a255" formatted="false">"Eliminar bot"</string>
     <string name="l10n_53577bb5df0ee9b6" formatted="false">"Denegar"</string>
+    <string name="l10n_0f823faff3715544" formatted="false">"Describe It (AI Silhouette)"</string>
     <string name="l10n_dc3decbb93847518" formatted="false">"Detalles"</string>
+    <string name="l10n_d8136ce64dbd8caf" formatted="false">"Disolver"</string>
+    <string name="l10n_5aead5463798bbac" formatted="false">"Disband Group Room?"</string>
     <string name="l10n_36fff63ccbcd7bf9" formatted="false">"Descartar"</string>
+    <string name="l10n_2b647dcee2dbf997" formatted="false">"Duplicar bot"</string>
+    <string name="l10n_cd280a41f75884f7" formatted="false">"Edit Profile"</string>
+    <string name="l10n_827cc12b1a2f9db4" formatted="false">"Edit queued message"</string>
+    <string name="l10n_97b695b9b9cfde36" formatted="false">"Expresión"</string>
     <string name="l10n_663da9347806aa18" formatted="false">"Cambios de archivos"</string>
     <string name="l10n_96e578211aa29531" formatted="false">"Filtros"</string>
+    <string name="l10n_da42b5abde02e6fd" formatted="false">"Group Chats"</string>
+    <string name="l10n_23d5d7be76ca10d3" formatted="false">"Group Name"</string>
+    <string name="l10n_7e8f49e9ce6f5c6c" formatted="false">"Devolver"</string>
     <string name="l10n_1ce5eec83a4626a6" formatted="false">"Hermex no pudo abrir los datos cifrados de la cuenta. Al restablecer se eliminar?n de este dispositivo los servidores guardados, las cookies de inicio de sesi?n y los encabezados personalizados."</string>
+    <string name="l10n_1343efa0a6f9f3be" formatted="false">"Host Desktop Plugin Required"</string>
     <string name="l10n_7f896a7c24b031ad" formatted="false">"Respuesta de Kanban incompatible"</string>
+    <string name="l10n_975c9d57d4694086" formatted="false">"Install hermex-screen"</string>
+    <string name="l10n_6a3c4fb38f44d13e" formatted="false">"Instructions (SOUL.md)"</string>
+    <string name="l10n_ae5e35d842424ccd" formatted="false">"Mantener el control"</string>
+    <string name="l10n_4ac08d16b8e9e54b" formatted="false">"Load earlier messages"</string>
     <string name="l10n_7a4e49bc1d9b6a0e" formatted="false">"Cargar imagen remota"</string>
+    <string name="l10n_3c23b77635ec141d" formatted="false">"MCP Servers"</string>
+    <string name="l10n_319164b48d26f2c9" formatted="false">"Managed by another Hermes host (read-only)."</string>
+    <string name="l10n_6371d5eb7e49ac72" formatted="false">"Message room… (@handle to address a bot)"</string>
+    <string name="l10n_b1d5f68724eeb9cf" formatted="false">"Model Override (optional)"</string>
+    <string name="l10n_29019b0726241917" formatted="false">"Move to Section…"</string>
     <string name="l10n_2563f2298c5e7405" formatted="false">"Nombre: valor"</string>
+    <string name="l10n_0d9d0df1102b9072" formatted="false">"Te necesitan"</string>
+    <string name="l10n_f9504a1a33700a34" formatted="false">"Bot nuevo"</string>
+    <string name="l10n_dd1966fadfe0aa70" formatted="false">"Nuevo chat de grupo"</string>
+    <string name="l10n_7ae4b57d402504b4" formatted="false">"New section name"</string>
+    <string name="l10n_8e9b4b2ecd534eb4" formatted="false">"No Section (Other chats)"</string>
+    <string name="l10n_7d157e8badb2980b" formatted="false">"No active delegated workers."</string>
     <string name="l10n_cf9b77061f7b3126" formatted="false">"Abrir"</string>
+    <string name="l10n_4bb80e0eb189c076" formatted="false">"Abrir pantalla"</string>
     <string name="l10n_98b8cca66cc8c83c" formatted="false">"Abrir diferencias"</string>
     <string name="l10n_bfa710ae1583142c" formatted="false">"Solicitudes pendientes: %lld"</string>
+    <string name="l10n_0c6cdb6be64eeef0" formatted="false">"Profile Handle (@slug)"</string>
     <string name="l10n_d325fcd919384f39" formatted="false">"Poner en cola"</string>
+    <string name="l10n_cf408b0b7f77a97a" formatted="false">"Queue paused after stopping"</string>
     <string name="l10n_409a421432653b85" formatted="false">"Grabando nota de voz"</string>
+    <string name="l10n_bcc228784b3895cc" formatted="false">"Rename Group Room"</string>
     <string name="l10n_fdc37d196084ba7a" formatted="false">"Restablecer datos seguros"</string>
     <string name="l10n_6e617e4fc9da3de9" formatted="false">"Respuesta"</string>
+    <string name="l10n_9bb88d619a219aa2" formatted="false">"Resume Queue"</string>
+    <string name="l10n_8605e33f4e1e594f" formatted="false">"Room name"</string>
     <string name="l10n_29251fb4a89acc46" formatted="false">"Guardando memoria..."</string>
+    <string name="l10n_5cc847f94fce7046" formatted="false">"Pantalla"</string>
+    <string name="l10n_6ae933486681ff9a" formatted="false">"Search Bots"</string>
+    <string name="l10n_0035e2d19c88a650" formatted="false">"Search bots or messages…"</string>
     <string name="l10n_5c36abc75309eaa9" formatted="false">"El almacenamiento seguro necesita recuperaci?n"</string>
     <string name="l10n_1dfa53963abca0f4" formatted="false">"Enviando nota de voz..."</string>
     <string name="l10n_ed2a7acac11f4394" formatted="false">"Las URL de servidores, los encabezados personalizados y las cookies se guardan en el almacenamiento cifrado de Android."</string>
     <string name="l10n_09ca55ca52d207f2" formatted="false">"Compartir"</string>
+    <string name="l10n_fd0b781f3f8b8aa5" formatted="false">"Share host credentials"</string>
+    <string name="l10n_e090d5372a7e21d6" formatted="false">"Short Description"</string>
     <string name="l10n_12f98a70d6319400" formatted="false">"Mostrar extractos de respuesta"</string>
     <string name="l10n_7cdb45a0a913f5a9" formatted="false">"No se pudo iniciar sesi?n."</string>
+    <string name="l10n_3da474537ac378c6" formatted="false">"Omitir"</string>
+    <string name="l10n_5045c352073c6282" formatted="false">"Skip remaining"</string>
     <string name="l10n_ca6d0e3aaa7d6cc0" formatted="false">"Preparar"</string>
+    <string name="l10n_02f4a3c6aac9f35c" formatted="false">"Guiar"</string>
+    <string name="l10n_bf5f9c6ad2c678fc" formatted="false">"Steer worker…"</string>
+    <string name="l10n_d4ae88ce0e3e1aa3" formatted="false">"Still there? Control hands back in 1 minute."</string>
     <string name="l10n_3e44c920427e845d" formatted="false">"Cambiar"</string>
+    <string name="l10n_5b9999758913ccf9" formatted="false">"Tomar control"</string>
+    <string name="l10n_44fb1ac057085909" formatted="false">"This bot's main chat was replaced on another device. Tap Continue to write here."</string>
+    <string name="l10n_447b0f5725152c20" formatted="false">"This permanently ends the group chat for all bots in the room."</string>
+    <string name="l10n_343752bd8ab2209e" formatted="false">"This step requires your desktop app to respond before the bot can continue."</string>
+    <string name="l10n_a3ff37864f8acf79" formatted="false">"Conjuntos de herramientas"</string>
+    <string name="l10n_a04219d46480d458" formatted="false">"Type an answer…"</string>
+    <string name="l10n_647d3dc84a2c8287" formatted="false">"Type text to send…"</string>
     <string name="l10n_7298d7ed988425fb" formatted="false">"Quitar de preparados"</string>
+    <string name="l10n_728ae04e67246c99" formatted="false">"Username or Email"</string>
     <string name="l10n_435367d05b81fd7e" formatted="false">"Dictado por voz. Mantén pulsado para grabar una nota de voz."</string>
+    <string name="l10n_16d2537aa0b50d70" formatted="false">"Watch live or take over pointer &amp; keyboard"</string>
+    <string name="l10n_13b7bfcac438e273" formatted="false">"Trabajando…"</string>
+    <string name="l10n_36883471dd652dfc" formatted="false">"YOLO (Session)"</string>
+    <string name="l10n_9cf992d06586f7ca" formatted="false">"e.g. tiny owl with headphones"</string>
 </resources>

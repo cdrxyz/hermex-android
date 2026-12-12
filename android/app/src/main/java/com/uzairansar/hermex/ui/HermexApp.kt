@@ -44,6 +44,11 @@ import androidx.navigation.navArgument
 import com.uzairansar.hermex.AppContainer
 import com.uzairansar.hermex.BuildConfig
 import com.uzairansar.hermex.data.repository.AuthState
+import com.uzairansar.hermex.ui.bots.BotChatRoute
+import com.uzairansar.hermex.ui.bots.BotRoomRoute
+import com.uzairansar.hermex.ui.bots.BotScreenRoute
+import com.uzairansar.hermex.ui.bots.HermesHomeShell
+import com.uzairansar.hermex.ui.bots.HermesHomeTab
 import com.uzairansar.hermex.ui.chat.ChatRoute
 import com.uzairansar.hermex.ui.git.GitRoute
 import com.uzairansar.hermex.ui.kanban.KanbanLabRoute
@@ -355,10 +360,34 @@ fun HermexApp(
                             },
                         )
                     }
+                    val activeServer = (authState as? AuthState.LoggedIn)?.server
+                    val hermesSession = activeServer?.let { container.hermesSession(it) }
+                    val homeEntry: @Composable () -> Unit = {
+                        if (hermesSession != null && shortcutAction == null && entry.arguments?.getBoolean("showArchived") != true) {
+                            HermesHomeShell(
+                                hermesSession = hermesSession,
+                                initialTab = HermesHomeTab.BOTS,
+                                onOpenBotChat = { profile ->
+                                    navController.navigateSingleTop("bot-chat/${Uri.encode(profile)}")
+                                },
+                                onOpenBotRoom = { roomId ->
+                                    navController.navigateSingleTop("bot-room/${Uri.encode(roomId)}")
+                                },
+                                onOpenBotScreen = { profile ->
+                                    navController.navigateSingleTop("bot-screen/${Uri.encode(profile)}?takeOver=false")
+                                },
+                                onOpenPanels = { navController.navigateSingleTop("panels") },
+                                onOpenSettings = { navController.navigateSingleTop("settings") },
+                                sessionsContent = sessionList,
+                            )
+                        } else {
+                            sessionList()
+                        }
+                    }
                     if (!usesRegularWidthLayout) {
-                        sessionList()
+                        homeEntry()
                     } else {
-                        val server = (authState as? AuthState.LoggedIn)?.server
+                        val server = activeServer
                         val detailSessionId = selectedSessionId
                         RegularWidthSessionContainer(
                             sidebar = {
@@ -366,7 +395,7 @@ fun HermexApp(
                                     modifier = Modifier
                                         .fillMaxSize(),
                                 ) {
-                                    sessionList()
+                                    homeEntry()
                                 }
                             },
                             detail = {
@@ -440,6 +469,70 @@ fun HermexApp(
                                 navController.navigate("git/${requireNotNull(entry.arguments?.getString("sessionId"))}")
                             },
                         )
+                    }
+                }
+                composable(
+                    route = "bot-chat/{profile}",
+                    arguments = listOf(navArgument("profile") { type = NavType.StringType }),
+                ) { entry ->
+                    val server = (authState as? AuthState.LoggedIn)?.server
+                    val hermesSession = server?.let { container.hermesSession(it) }
+                    val profile = requireNotNull(entry.arguments?.getString("profile"))
+                    if (hermesSession != null) {
+                        BotChatRoute(
+                            profileName = profile,
+                            hermesSession = hermesSession,
+                            onBack = { navController.popBackStack() },
+                            onOpenScreen = { targetProfile, autoTakeOver ->
+                                navController.navigateSingleTop(
+                                    "bot-screen/${Uri.encode(targetProfile)}?takeOver=$autoTakeOver",
+                                )
+                            },
+                        )
+                    } else {
+                        LaunchedEffect(Unit) { navController.popBackStack() }
+                    }
+                }
+                composable(
+                    route = "bot-room/{roomId}",
+                    arguments = listOf(navArgument("roomId") { type = NavType.StringType }),
+                ) { entry ->
+                    val server = (authState as? AuthState.LoggedIn)?.server
+                    val hermesSession = server?.let { container.hermesSession(it) }
+                    val roomId = requireNotNull(entry.arguments?.getString("roomId"))
+                    if (hermesSession != null) {
+                        BotRoomRoute(
+                            hermesSession = hermesSession,
+                            roomId = roomId,
+                            onBack = { navController.popBackStack() },
+                        )
+                    } else {
+                        LaunchedEffect(Unit) { navController.popBackStack() }
+                    }
+                }
+                composable(
+                    route = "bot-screen/{profile}?takeOver={takeOver}",
+                    arguments = listOf(
+                        navArgument("profile") { type = NavType.StringType },
+                        navArgument("takeOver") {
+                            type = NavType.BoolType
+                            defaultValue = false
+                        },
+                    ),
+                ) { entry ->
+                    val server = (authState as? AuthState.LoggedIn)?.server
+                    val hermesSession = server?.let { container.hermesSession(it) }
+                    val profile = requireNotNull(entry.arguments?.getString("profile"))
+                    val takeOver = entry.arguments?.getBoolean("takeOver") == true
+                    if (hermesSession != null) {
+                        BotScreenRoute(
+                            hermesSession = hermesSession,
+                            profile = profile,
+                            takeOverOnOpen = takeOver,
+                            onBack = { navController.popBackStack() },
+                        )
+                    } else {
+                        LaunchedEffect(Unit) { navController.popBackStack() }
                     }
                 }
                 composable(
@@ -725,6 +818,17 @@ internal fun Intent.hermexRoute(): String? {
             ?: ShortcutDestination.sessionsRoute(ShortcutDestination.NewSessionAction)
         "chat", "session" -> uri.hermexSessionId()
             ?.let { sessionId -> "chat/${Uri.encode(sessionId)}" }
+        "bot" -> uri.getQueryParameter("profile")?.takeIf { it.isNotBlank() }?.let { profile ->
+            val encoded = Uri.encode(profile)
+            if (uri.getQueryParameter("screen") == "1" || uri.getQueryParameter("screen") == "true") {
+                "bot-screen/$encoded?takeOver=false"
+            } else {
+                "bot-chat/$encoded"
+            }
+        }
+        "bot-room" -> uri.getQueryParameter("id")?.takeIf { it.isNotBlank() }?.let { roomId ->
+            "bot-room/${Uri.encode(roomId)}"
+        }
         "settings" -> "settings"
         "panels" -> uri.getQueryParameter("section")?.takeIf { it.isNotBlank() }?.let { "panels?section=${Uri.encode(it)}" } ?: "panels"
         "kanban-lab" -> if (BuildConfig.DEBUG) {

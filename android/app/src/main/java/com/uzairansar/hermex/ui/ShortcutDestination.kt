@@ -17,6 +17,12 @@ object ShortcutDestination {
     const val ShareUri = "hermes-agent://share"
     const val SettingsUri = "hermes-agent://settings"
     const val PanelsUri = "hermes-agent://panels"
+    const val BotUriPattern = "hermes-agent://bot?profile={profile}"
+
+    fun botUri(profile: String, openScreen: Boolean = false): String {
+        val encoded = URLEncoder.encode(profile.trim(), StandardCharsets.UTF_8.name()).replace("+", "%20")
+        return if (openScreen) "hermes-agent://bot?profile=$encoded&screen=1" else "hermes-agent://bot?profile=$encoded"
+    }
 
     fun sessionUri(sessionId: String?): String? {
         val normalized = sessionId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
