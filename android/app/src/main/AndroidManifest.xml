@@ -88,6 +88,8 @@
                 <data android:host="new-chat-profile" />
                 <data android:host="chat" />
                 <data android:host="session" />
+                <data android:host="bot" />
+                <data android:host="bot-room" />
                 <data android:host="settings" />
                 <data android:host="panels" />
             </intent-filter>

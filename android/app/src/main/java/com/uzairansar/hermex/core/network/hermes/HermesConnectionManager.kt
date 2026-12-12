@@ -1,5 +1,8 @@
 package com.uzairansar.hermex.core.network.hermes
 
+import com.uzairansar.hermex.core.network.bots.BotInboxClient
+import com.uzairansar.hermex.core.network.bots.BotRoomClient
+import com.uzairansar.hermex.core.network.bots.BotScreenClient
 import com.uzairansar.hermex.data.secure.ServerRegistry
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -28,9 +31,14 @@ class HermesServerSession(
     val connectedApps = HermesConnectedAppsClient(pool)
     val multiplex = HermesMultiplexClient(pool)
     val audioAndMedia = HermesAudioAndMediaClient(pool)
+    val bots = BotInboxClient(pool)
+    val botRooms = BotRoomClient(pool)
 
     fun createConversation(target: HermesConversationTarget): HermesConversationEngine =
         HermesConversationEngine(pool = pool, initialTarget = target)
+
+    fun createScreenClient(profile: String): BotScreenClient =
+        BotScreenClient(pool = pool, profile = profile)
 
     fun close() {
         pool.closeAll()
