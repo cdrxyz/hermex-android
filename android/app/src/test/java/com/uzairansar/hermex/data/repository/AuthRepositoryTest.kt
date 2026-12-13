@@ -3,6 +3,7 @@ package com.uzairansar.hermex.data.repository
 import com.uzairansar.hermex.core.network.CustomHeader
 import com.uzairansar.hermex.core.network.HermesApiClient
 import com.uzairansar.hermex.core.network.PersistentCookieJar
+import com.uzairansar.hermex.core.network.hermes.ServerKind
 import com.uzairansar.hermex.data.secure.SecretStore
 import com.uzairansar.hermex.data.secure.ServerRegistry
 import kotlinx.coroutines.CompletableDeferred
@@ -482,6 +483,104 @@ class AuthRepositoryTest {
         } finally {
             server.close()
         }
+    }
+
+    @Test
+    fun probeServerHermesKindFailsFastWithoutWebuiFallback() = runBlocking {
+        val server = MockWebServer()
+        try {
+            server.start()
+            server.enqueue(MockResponse.Builder().code(404).body("not found").build())
+            val secretStore = InMemorySecretStore()
+            val registry = ServerRegistry(secretStore)
+            val repository = authRepositoryWithHttp(registry, secretStore)
+
+            val error = runCatching {
+                repository.probeServer(server.url("/").toString(), expectedKind = ServerKind.HERMES)
+            }.exceptionOrNull()
+
+            assertTrue(error is IllegalStateException)
+            assertEquals(AuthRepository.NO_HERMES_GATEWAY_MESSAGE, error?.message)
+            assertEquals("/api/status", server.takeRequest().url.encodedPath)
+            assertEquals(1, server.requestCount)
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun probeServerWebuiKindSkipsTheDirectHermesProbe() = runBlocking {
+        val server = MockWebServer()
+        try {
+            server.start()
+            server.enqueue(json("""{"status":"ok"}"""))
+            server.enqueue(json("""{"auth_enabled":false,"password_auth_enabled":true}"""))
+            val secretStore = InMemorySecretStore()
+            val registry = ServerRegistry(secretStore)
+            val repository = authRepositoryWithHttp(registry, secretStore)
+
+            val result = repository.probeServer(server.url("/").toString(), expectedKind = ServerKind.WEBUI)
+
+            assertTrue(result is ServerProbeResult.LegacyWebUi)
+            assertEquals("/health", server.takeRequest().url.encodedPath)
+            assertEquals("/api/auth/status", server.takeRequest().url.encodedPath)
+            assertEquals(2, server.requestCount)
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun probeServerAutoKindStillFallsBackToWebui() = runBlocking {
+        val server = MockWebServer()
+        try {
+            server.start()
+            server.enqueue(MockResponse.Builder().code(404).body("not found").build())
+            server.enqueue(json("""{"status":"ok"}"""))
+            server.enqueue(json("""{"auth_enabled":false,"password_auth_enabled":true}"""))
+            val secretStore = InMemorySecretStore()
+            val registry = ServerRegistry(secretStore)
+            val repository = authRepositoryWithHttp(registry, secretStore)
+
+            val result = repository.probeServer(server.url("/").toString())
+
+            assertTrue(result is ServerProbeResult.LegacyWebUi)
+            assertEquals("/api/status", server.takeRequest().url.encodedPath)
+            assertEquals("/health", server.takeRequest().url.encodedPath)
+            assertEquals("/api/auth/status", server.takeRequest().url.encodedPath)
+            assertEquals(3, server.requestCount)
+        } finally {
+            server.close()
+        }
+    }
+
+    private fun authRepositoryWithHttp(
+        registry: ServerRegistry,
+        secretStore: SecretStore,
+    ): AuthRepository {
+        val cookieJar = PersistentCookieJar(secretStore)
+        val okHttpClient = OkHttpClient.Builder()
+            .cookieJar(cookieJar)
+            .build()
+        return AuthRepository(
+            registry = registry,
+            clientFactory = { url ->
+                HermesApiClient(
+                    baseUrl = url,
+                    client = okHttpClient,
+                    customHeaders = { registry.customHeaders(ServerRegistry.normalizedId(url)) },
+                )
+            },
+            probeClientFactory = { url, headers ->
+                HermesApiClient(
+                    baseUrl = url,
+                    client = okHttpClient,
+                    customHeaders = { headers },
+                )
+            },
+            cookieJar = cookieJar,
+            okHttpClient = okHttpClient,
+        )
     }
 
     private fun authRepository(

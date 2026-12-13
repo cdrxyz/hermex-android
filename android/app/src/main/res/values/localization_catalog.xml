@@ -1386,6 +1386,7 @@
     <string name="l10n_dc3decbb93847518" formatted="false">"Details"</string>
     <string name="l10n_79bf6282d484df13" formatted="false">"Direct Hermes Server"</string>
     <string name="l10n_7ba2e48edf55fa4b" formatted="false">"Direct Hermes Tools &amp; Diagnostics"</string>
+    <string name="l10n_22fd56c5c7f93ba5" formatted="false">"Direct Hermes gateway (`hermes serve` or Hermes Desktop). Default port 9119."</string>
     <string name="l10n_6c5877e67b6dc1b3" formatted="false">"Direct Hermes unlocks Bot Mode, Group Bot Rooms, Bot Screen, live WebSocket JSON-RPC streaming, and multi-profile workspaces without hermes-webui."</string>
     <string name="l10n_d8136ce64dbd8caf" formatted="false">"Disband"</string>
     <string name="l10n_5aead5463798bbac" formatted="false">"Disband Group Room?"</string>
@@ -1403,15 +1404,19 @@
     <string name="l10n_da42b5abde02e6fd" formatted="false">"Group Chats"</string>
     <string name="l10n_23d5d7be76ca10d3" formatted="false">"Group Name"</string>
     <string name="l10n_7e8f49e9ce6f5c6c" formatted="false">"Hand Back"</string>
+    <string name="l10n_3e06620b9e05dbc6" formatted="false">"Hermes"</string>
     <string name="l10n_797828ed89b42ff5" formatted="false">"Hermes Update"</string>
     <string name="l10n_b043579210b895b9" formatted="false">"Hermes Update &amp; Active Work"</string>
+    <string name="l10n_5e0643846bb302e4" formatted="false">"Hermes WebUI"</string>
     <string name="l10n_1ce5eec83a4626a6" formatted="false">"Hermex could not open its encrypted account data. Resetting removes saved servers, sign-in cookies, and custom headers from this device."</string>
     <string name="l10n_26f2689f3e3f3407" formatted="false">"Hermex is Locked"</string>
+    <string name="l10n_3960ec4ca5fb5e5d" formatted="false">"Host"</string>
     <string name="l10n_1343efa0a6f9f3be" formatted="false">"Host Desktop Plugin Required"</string>
     <string name="l10n_7f896a7c24b031ad" formatted="false">"Incompatible Kanban response"</string>
     <string name="l10n_975c9d57d4694086" formatted="false">"Install hermex-screen"</string>
     <string name="l10n_6a3c4fb38f44d13e" formatted="false">"Instructions (SOUL.md)"</string>
     <string name="l10n_ae5e35d842424ccd" formatted="false">"Keep Control"</string>
+    <string name="l10n_f6d9cb5b21cec20d" formatted="false">"Legacy hermes-webui server. Default port 8787."</string>
     <string name="l10n_be14797577212acb" formatted="false">"Light Theme Palette"</string>
     <string name="l10n_4ac08d16b8e9e54b" formatted="false">"Load earlier messages"</string>
     <string name="l10n_7a4e49bc1d9b6a0e" formatted="false">"Load remote image"</string>
@@ -1427,6 +1432,8 @@
     <string name="l10n_f9504a1a33700a34" formatted="false">"New Bot"</string>
     <string name="l10n_dd1966fadfe0aa70" formatted="false">"New Group Chat"</string>
     <string name="l10n_7ae4b57d402504b4" formatted="false">"New section name"</string>
+    <string name="l10n_1abeb3e435ab6159" formatted="false">"No Hermes WebUI at this address. Check the host and port, or switch to Hermes."</string>
+    <string name="l10n_4225ace5de3f9e55" formatted="false">"No Hermes gateway at this address. Check the host and port, or switch to Hermes WebUI."</string>
     <string name="l10n_8e9b4b2ecd534eb4" formatted="false">"No Section (Other chats)"</string>
     <string name="l10n_7d157e8badb2980b" formatted="false">"No active delegated workers."</string>
     <string name="l10n_2d024a6137de715c" formatted="false">"No connected external apps configured."</string>
@@ -1438,6 +1445,7 @@
     <string name="l10n_bfa710ae1583142c" formatted="false">"Pending prompts: %lld"</string>
     <string name="l10n_ab2e26dd8b8868a3" formatted="false">"Plugins"</string>
     <string name="l10n_557e9693be060e6b" formatted="false">"Plugins &amp; Marketplace"</string>
+    <string name="l10n_fe035157cda20b36" formatted="false">"Port"</string>
     <string name="l10n_50f94286ba30706a" formatted="false">"Previous"</string>
     <string name="l10n_0c6cdb6be64eeef0" formatted="false">"Profile Handle (@slug)"</string>
     <string name="l10n_6cf7452a3d92f0e8" formatted="false">"Prompt Cache Timer"</string>

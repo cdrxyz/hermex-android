@@ -20,6 +20,8 @@ import kotlinx.coroutines.launch
 
 data class OnboardingUiState(
     val serverUrl: String = "",
+    val serverKind: ServerKind = ServerKind.HERMES,
+    val port: String = OnboardingServerFields.HERMES_DEFAULT_PORT.toString(),
     val username: String = "",
     val password: String = "",
     val customHeadersText: String = "",
@@ -41,19 +43,83 @@ class OnboardingViewModel(
     private val _state = MutableStateFlow(initialState())
     val state: StateFlow<OnboardingUiState> = _state
 
-    fun updateServerUrl(value: String) = _state.update {
+    fun updateServerUrl(value: String) {
         val boundedValue = SavedStatePolicy.boundedInput(value)
-        savedStateHandle?.setBoundedString(SAVED_SERVER_URL, boundedValue)
-        it.copy(
-            serverUrl = boundedValue,
-            message = null,
-            messageIsError = false,
-            isPasswordRequired = true,
-            detectedServerKind = null,
-            detectedServerLabel = null,
-            offersBrowserSignIn = false,
-            isOpenHermesHost = false,
-        )
+        // Split an explicit port out of pasted URLs (multi-character jumps) so typing
+        // "host:9119" one key at a time is never interrupted mid-keystroke.
+        val isPaste = boundedValue.length - _state.value.serverUrl.length > 1
+        val (hostPart, embeddedPort) = if (isPaste) {
+            OnboardingServerFields.extractEmbeddedPort(boundedValue)
+        } else {
+            boundedValue to null
+        }
+        savedStateHandle?.setBoundedString(SAVED_SERVER_URL, hostPart)
+        if (embeddedPort != null) savedStateHandle?.setBoundedString(SAVED_PORT, embeddedPort)
+        _state.update {
+            it.copy(
+                serverUrl = hostPart,
+                port = embeddedPort ?: it.port,
+                message = null,
+                messageIsError = false,
+                isPasswordRequired = true,
+                detectedServerKind = null,
+                detectedServerLabel = null,
+                offersBrowserSignIn = false,
+                isOpenHermesHost = false,
+            )
+        }
+    }
+
+    fun updateServerKind(kind: ServerKind) {
+        if (_state.value.serverKind == kind) return
+        val port = OnboardingServerFields.defaultPortString(kind)
+        savedStateHandle?.setBoundedString(SAVED_SERVER_KIND, kind.name)
+        savedStateHandle?.setBoundedString(SAVED_PORT, port)
+        _state.update {
+            it.copy(
+                serverKind = kind,
+                port = port,
+                message = null,
+                messageIsError = false,
+                isPasswordRequired = true,
+                detectedServerKind = null,
+                detectedServerLabel = null,
+                offersBrowserSignIn = false,
+                isOpenHermesHost = false,
+            )
+        }
+    }
+
+    fun updatePort(value: String) {
+        val digits = value.filter { it.isDigit() }.take(5)
+        savedStateHandle?.setBoundedString(SAVED_PORT, digits)
+        _state.update {
+            it.copy(
+                port = digits,
+                message = null,
+                messageIsError = false,
+                detectedServerKind = null,
+                detectedServerLabel = null,
+                offersBrowserSignIn = false,
+                isOpenHermesHost = false,
+            )
+        }
+    }
+
+    /**
+     * Normalizes the host/port fields into the effective server URL, syncing an explicitly
+     * typed port back into the port field so the UI always shows what will be probed.
+     */
+    private fun normalizedTarget(): String {
+        val snapshot = _state.value
+        val (hostPart, embeddedPort) = OnboardingServerFields.extractEmbeddedPort(snapshot.serverUrl)
+        val port = embeddedPort ?: snapshot.port
+        if (hostPart != snapshot.serverUrl || embeddedPort != null) {
+            savedStateHandle?.setBoundedString(SAVED_SERVER_URL, hostPart)
+            savedStateHandle?.setBoundedString(SAVED_PORT, port)
+            _state.update { it.copy(serverUrl = hostPart, port = port) }
+        }
+        return OnboardingServerFields.composeServerUrl(hostPart, port)
     }
 
     fun updateUsername(value: String) = _state.update {
@@ -73,7 +139,7 @@ class OnboardingViewModel(
         val headers = parseHeadersOrShowMessage(snapshot.customHeadersText) ?: return
         viewModelScope.launch {
             _state.update { it.copy(isBusy = true, message = null, messageIsError = false) }
-            runSuspendCatching { authRepository.probeServer(snapshot.serverUrl, headers) }
+            runSuspendCatching { authRepository.probeServer(normalizedTarget(), headers, expectedKind = snapshot.serverKind) }
                 .onSuccess { result ->
                     when (result) {
                         is ServerProbeResult.DirectHermes -> {
@@ -148,10 +214,11 @@ class OnboardingViewModel(
             _state.update { it.copy(isBusy = true, message = null, messageIsError = false) }
             runSuspendCatching {
                 authRepository.configure(
-                    serverUrlString = snapshot.serverUrl,
+                    serverUrlString = normalizedTarget(),
                     password = snapshot.password,
                     customHeaders = headers,
                     username = snapshot.username,
+                    expectedKind = snapshot.serverKind,
                 )
             }
                 .onSuccess {
@@ -179,7 +246,7 @@ class OnboardingViewModel(
             _state.update { it.copy(isBusy = true, message = null, messageIsError = false) }
             runSuspendCatching {
                 authRepository.configureDirectHermes(
-                    serverUrlString = snapshot.serverUrl,
+                    serverUrlString = normalizedTarget(),
                     authMode = HermesAuthMode.BROWSER_PKCE,
                     customHeaders = headers,
                     openBrowserForPkce = openBrowser,
@@ -220,15 +287,31 @@ class OnboardingViewModel(
             ?.let(authRepository::customHeaders)
             .orEmpty()
             .joinToString("\n") { header -> "${header.name}: ${header.value}" }
+        val rawSavedUrl = SavedStatePolicy.boundedInput(
+            savedStateHandle?.get<String>(SAVED_SERVER_URL) ?: savedServer,
+        )
+        val (savedHost, embeddedPort) = OnboardingServerFields.extractEmbeddedPort(rawSavedUrl)
+        val savedKind = savedStateHandle?.get<String>(SAVED_SERVER_KIND)
+            ?.let { name -> runCatching { ServerKind.valueOf(name) }.getOrNull() }
+            ?: if (embeddedPort == OnboardingServerFields.WEBUI_DEFAULT_PORT.toString()) {
+                ServerKind.WEBUI
+            } else {
+                ServerKind.HERMES
+            }
+        val savedPort = savedStateHandle?.get<String>(SAVED_PORT)
+            ?: embeddedPort
+            ?: OnboardingServerFields.defaultPortString(savedKind)
         return OnboardingUiState(
-            serverUrl = SavedStatePolicy.boundedInput(
-                savedStateHandle?.get<String>(SAVED_SERVER_URL) ?: savedServer,
-            ),
+            serverUrl = savedHost,
+            serverKind = savedKind,
+            port = savedPort,
             customHeadersText = savedHeaders,
         )
     }
 
     private companion object {
         const val SAVED_SERVER_URL = "onboarding_server_url"
+        const val SAVED_PORT = "onboarding_server_port"
+        const val SAVED_SERVER_KIND = "onboarding_server_kind"
     }
 }

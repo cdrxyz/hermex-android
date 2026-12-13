@@ -70,6 +70,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -87,6 +88,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.uzairansar.hermex.R
+import com.uzairansar.hermex.core.network.hermes.ServerKind
 import com.uzairansar.hermex.data.repository.AuthRepository
 import com.uzairansar.hermex.data.repository.AuthState
 import com.uzairansar.hermex.ui.theme.HermexDarkContent
@@ -212,6 +214,8 @@ private fun OnboardingRouteContent(
                     else -> OnboardingConnectPage(
                         state = state,
                         onServerUrlChange = viewModel::updateServerUrl,
+                        onServerKindChange = viewModel::updateServerKind,
+                        onPortChange = viewModel::updatePort,
                         onUsernameChange = viewModel::updateUsername,
                         onPasswordChange = viewModel::updatePassword,
                         onCustomHeadersChange = viewModel::updateCustomHeadersText,
@@ -770,6 +774,8 @@ private fun TailscaleStep(
 private fun OnboardingConnectPage(
     state: OnboardingUiState,
     onServerUrlChange: (String) -> Unit,
+    onServerKindChange: (ServerKind) -> Unit,
+    onPortChange: (String) -> Unit,
     onUsernameChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onCustomHeadersChange: (String) -> Unit,
@@ -779,10 +785,21 @@ private fun OnboardingConnectPage(
     var showsCustomHeaders by remember { mutableStateOf(false) }
     SecureContentEffect(showsCustomHeaders)
     val advancedDescription = localizedString("Advanced")
+    val scrollState = rememberScrollState()
+    // When a probe reveals new controls (detected banner, browser sign-in), bring them
+    // fully into view instead of leaving them clipped at the scroll viewport edge.
+    LaunchedEffect(state.detectedServerLabel, state.offersBrowserSignIn) {
+        if (state.detectedServerLabel != null) {
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
+    LaunchedEffect(state.serverKind) {
+        scrollState.animateScrollTo(0)
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 22.dp)
             .padding(top = 24.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -795,19 +812,37 @@ private fun OnboardingConnectPage(
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                localizedString("Enter the exact HTTPS Tailscale Serve URL your agent returned, for example `https://server.tailnet-name.ts.net`."),
+                if (state.serverKind == ServerKind.HERMES) {
+                    localizedString("Direct Hermes gateway (`hermes serve` or Hermes Desktop). Default port 9119.")
+                } else {
+                    localizedString("Legacy hermes-webui server. Default port 8787.")
+                },
                 color = Color.White.copy(alpha = 0.5f),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+        ServerKindToggle(
+            selected = state.serverKind,
+            enabled = !state.isBusy,
+            onSelect = onServerKindChange,
+        )
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OnboardingTextField(
-                label = localizedString("Server URL"),
+                label = localizedString("Host"),
                 icon = R.drawable.ic_hermex_external_link,
                 value = state.serverUrl,
                 onValueChange = onServerUrlChange,
-                placeholder = "https://server.tailnet-name.ts.net",
+                placeholder = "192.168.1.50 or https://server.tailnet-name.ts.net",
                 keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri),
+                enabled = !state.isBusy,
+            )
+            OnboardingTextField(
+                label = localizedString("Port"),
+                icon = R.drawable.ic_hermex_lightning_bolt,
+                value = state.port,
+                onValueChange = onPortChange,
+                placeholder = OnboardingServerFields.defaultPortString(state.serverKind),
+                keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                 enabled = !state.isBusy,
             )
             state.detectedServerLabel?.let { label ->
@@ -821,7 +856,7 @@ private fun OnboardingConnectPage(
                     },
                 )
             }
-            if (state.detectedServerKind == com.uzairansar.hermex.core.network.hermes.ServerKind.HERMES && state.isPasswordRequired) {
+            if (state.serverKind == ServerKind.HERMES && state.isPasswordRequired) {
                 OnboardingTextField(
                     label = localizedString("Username"),
                     icon = R.drawable.ic_lucide_user_round_cog,
@@ -945,6 +980,74 @@ private fun OnboardingConnectPage(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ServerKindToggle(
+    selected: ServerKind,
+    enabled: Boolean,
+    onSelect: (ServerKind) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ServerKindOption(
+            label = localizedString("Hermes"),
+            isSelected = selected == ServerKind.HERMES,
+            enabled = enabled,
+            onClick = { onSelect(ServerKind.HERMES) },
+            modifier = Modifier.weight(1f),
+        )
+        ServerKindOption(
+            label = localizedString("Hermes WebUI"),
+            isSelected = selected == ServerKind.WEBUI,
+            enabled = enabled,
+            onClick = { onSelect(ServerKind.WEBUI) },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun ServerKindOption(
+    label: String,
+    isSelected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .hermexGlass(
+                shape = OnboardingShape,
+                castsShadow = false,
+                surfaceLevel = HermexSurfaceLevel.Raised,
+            )
+            .border(
+                width = 1.dp,
+                color = if (isSelected) OnboardingGold else Color.White.copy(alpha = 0.14f),
+                shape = OnboardingShape,
+            )
+            .clip(OnboardingShape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics {
+                contentDescription = label
+                this.selected = isSelected
+            }
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (isSelected) OnboardingGold else Color.White.copy(alpha = 0.75f),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
