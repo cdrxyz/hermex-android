@@ -88,29 +88,47 @@ class AuthRepository(
      * 1. Probes `GET <base>/api/status` for Direct Hermes (`hermes serve`, `hermes dashboard`, or Webapp).
      * 2. Stops immediately on `InvalidHostHeader` or `AccessProxyBlocked` (never falls back to webui).
      * 3. If not Hermes and URL has a subpath prefix, fails cleanly (webui is root-only).
-     * 4. Otherwise falls back to legacy `hermes-webui` (`GET /api/health` + `GET /api/auth/status`).
+     * 4. Otherwise falls back to legacy `hermes-webui` (`GET /health` + `GET /api/auth/status`).
+     *
+     * When [expectedKind] is set (Connect screen toggle), only that server family is probed:
+     * an unreachable host then fails after one timeout cycle instead of two, with a message
+     * that names the selected family and suggests switching.
      */
     suspend fun probeServer(
         serverUrlString: String,
         customHeaders: List<CustomHeader> = emptyList(),
+        expectedKind: ServerKind? = null,
     ): ServerProbeResult {
         val hermesUrl = HermesAddress.parse(serverUrlString)
         val validatedHeaders = HermesHeaders.validate(customHeaders)
         val http = okHttpClient
-        if (http != null) {
+        if (http != null && expectedKind != ServerKind.WEBUI) {
             when (val probe = HermesConnection.probe(hermesUrl, http, validatedHeaders)) {
                 is HermesProbeResult.HermesDetected -> return ServerProbeResult.DirectHermes(hermesUrl, probe.topology)
                 is HermesProbeResult.InvalidHostHeader -> throw HermesFailure.InvalidHostHeader(probe.detail)
                 is HermesProbeResult.AccessProxyBlocked -> throw HermesFailure.AccessProxyBlocked(probe.statusCode)
                 is HermesProbeResult.NotHermes -> {
+                    if (expectedKind == ServerKind.HERMES) {
+                        throw IllegalStateException(NO_HERMES_GATEWAY_MESSAGE)
+                    }
                     if (HermesAddress.hasSubpathPrefix(hermesUrl)) {
                         throw IllegalStateException("Could not reach a Hermes server at ${hermesUrl}. Legacy hermes-webui does not support URL path prefixes.")
                     }
                 }
             }
         }
+        if (expectedKind == ServerKind.HERMES) {
+            throw IllegalStateException("Direct Hermes connections require an HTTP client.")
+        }
         val legacyUrl = normalizeServerUrl(serverUrlString)
-        val status = testConnection(probeClientFactory(legacyUrl, customHeaders))
+        val status = try {
+            testConnection(probeClientFactory(legacyUrl, customHeaders))
+        } catch (error: Throwable) {
+            if (expectedKind == ServerKind.WEBUI) {
+                throw IllegalStateException(NO_WEBUI_MESSAGE, error)
+            }
+            throw error
+        }
         return ServerProbeResult.LegacyWebUi(legacyUrl, status)
     }
 
@@ -214,9 +232,12 @@ class AuthRepository(
         password: String,
         customHeaders: List<CustomHeader> = emptyList(),
         username: String = "",
+        expectedKind: ServerKind? = null,
     ) {
-        // Auto-detect Direct Hermes hosts first when an OkHttpClient is available
-        if (okHttpClient != null) {
+        // Auto-detect Direct Hermes hosts first when an OkHttpClient is available.
+        // With expectedKind = WEBUI the direct probe is skipped entirely; with HERMES a
+        // non-gateway response fails immediately instead of falling back to legacy webui.
+        if (okHttpClient != null && expectedKind != ServerKind.WEBUI) {
             val hermesUrl = runCatching { HermesAddress.parse(serverUrlString) }.getOrNull()
             if (hermesUrl != null) {
                 val validated = HermesHeaders.validate(customHeaders)
@@ -235,12 +256,18 @@ class AuthRepository(
                     is HermesProbeResult.InvalidHostHeader -> throw HermesFailure.InvalidHostHeader(probe.detail)
                     is HermesProbeResult.AccessProxyBlocked -> throw HermesFailure.AccessProxyBlocked(probe.statusCode)
                     is HermesProbeResult.NotHermes -> {
+                        if (expectedKind == ServerKind.HERMES) {
+                            throw IllegalStateException(NO_HERMES_GATEWAY_MESSAGE)
+                        }
                         if (HermesAddress.hasSubpathPrefix(hermesUrl)) {
                             throw IllegalStateException("Could not reach a Hermes server at $hermesUrl.")
                         }
                     }
                 }
             }
+        }
+        if (expectedKind == ServerKind.HERMES) {
+            throw IllegalStateException("Direct Hermes connections require an HTTP client.")
         }
         val url = normalizeServerUrl(serverUrlString)
         val generation = advanceAuthGeneration(url)
@@ -554,6 +581,11 @@ class AuthRepository(
         authGenerations.getOrPut(ServerRegistry.normalizedId(server)) { AtomicLong(0) }
 
     companion object {
+        const val NO_HERMES_GATEWAY_MESSAGE =
+            "No Hermes gateway at this address. Check the host and port, or switch to Hermes WebUI."
+        const val NO_WEBUI_MESSAGE =
+            "No Hermes WebUI at this address. Check the host and port, or switch to Hermes."
+
         fun normalizeServerUrl(input: String): okhttp3.HttpUrl {
             val trimmed = input.trim()
             val withScheme = if (trimmed.contains("://")) {
