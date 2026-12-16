@@ -1,4 +1,24 @@
 {
+  "Approval bypass is not available on Direct Hermes hosts. Answer the approval with \"Allow for session\" instead.": {
+    "en": "Approval bypass is not available on Direct Hermes hosts. Answer the approval with \"Allow for session\" instead.",
+    "ar": "تجاوز الموافقات غير متاح على مضيفات Hermes المباشرة. أجب عن الموافقة بـ \"السماح للجلسة\" بدلاً من ذلك.",
+    "de": "Genehmigungs-Bypass ist auf direkten Hermes-Hosts nicht verfügbar. Beantworte die Genehmigung stattdessen mit „Für Sitzung erlauben“.",
+    "es": "La omisión de aprobaciones no está disponible en hosts de Hermes directos. Responde a la aprobación con \"Permitir para la sesión\" en su lugar.",
+    "fr": "Le contournement des approbations n'est pas disponible sur les hôtes Hermes directs. Répondez à l'approbation avec « Autoriser pour la session » à la place.",
+    "he": "עקיפת אישורים אינה זמינה במארחי Hermes ישירים. השב לאישור עם \"אפשר עבור ההפעלה\" במקום.",
+    "it": "Il bypass delle approvazioni non è disponibile sugli host Hermes diretti. Rispondi all'approvazione con \"Consenti per la sessione\" invece.",
+    "ja": "直接 Hermes ホストでは承認バイパスは利用できません。代わりに承認に「セッション中許可」で回答してください。",
+    "ko": "직접 Hermes 호스트에서는 승인 우회를 사용할 수 없습니다. 대신 승인에 \"세션 동안 허용\"으로 응답하세요.",
+    "nl": "Goedkeurings-bypass is niet beschikbaar op directe Hermes-hosts. Beantwoord de goedkeuring in plaats daarvan met \"Sta toe voor sessie\".",
+    "pl": "Pomijanie zatwierdzeń nie jest dostępne na bezpośrednich hostach Hermes. Zamiast tego odpowiedz na zatwierdzenie opcją „Zezwól dla sesji”.",
+    "pt-BR": "A dispensa de aprovações não está disponível em hosts Hermes diretos. Responda à aprovação com \"Permitir para a sessão\" em vez disso.",
+    "ru": "Обход подтверждений недоступен на прямых хостах Hermes. Вместо этого ответьте на подтверждение «Разрешить для сеанса».",
+    "tr": "Onay atlama, doğrudan Hermes ana makinelerinde kullanılamaz. Bunun yerine onayı \"Oturum için izin ver\" ile yanıtlayın.",
+    "ur": "براہ راست Hermes ہوسٹس پر منظوری بائی پاس دستیاب نہیں ہے۔ اس کے بجائے منظوری کا جواب \"سیشن کے لیے اجازت دیں\" سے دیں۔",
+    "zh-HK": "直接 Hermes 主機不支援略過審批。請改用「允許本次工作階段」回覆審批。",
+    "zh-Hans": "直连 Hermes 主机不支持跳过审批。请改用“允许本次会话”回复审批。",
+    "zh-Hant": "直接 Hermes 主機不支援略過審批。請改用「允許本次工作階段」回覆審批。"
+  },
   "Hermes": {
     "en": "Hermes",
     "ar": "Hermes",

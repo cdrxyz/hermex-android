@@ -20,6 +20,7 @@ import com.uzairansar.hermex.core.model.ModelSummary
 import com.uzairansar.hermex.core.model.NewSessionRequest
 import com.uzairansar.hermex.core.model.PendingApproval
 import com.uzairansar.hermex.core.model.PendingClarification
+import com.uzairansar.hermex.core.model.SessionYoloResponse
 import com.uzairansar.hermex.core.model.PersonalitySetResponse
 import com.uzairansar.hermex.core.model.PersonalitySummary
 import com.uzairansar.hermex.core.model.ProfilesResponse
@@ -533,8 +534,24 @@ class ChatRepository(
         return SessionDuplicateResult(session = branch.toSummary())
     }
 
-    suspend fun sessionYolo(sessionId: String) = client.sessionYolo(sessionId)
-    suspend fun setSessionYolo(sessionId: String, enabled: Boolean) = client.setSessionYolo(sessionId, enabled)
+    suspend fun sessionYolo(sessionId: String): SessionYoloResponse {
+        if (hermesSession != null) {
+            // Direct Hermes hosts have no webui yolo state; approvals arrive as WS prompts.
+            return SessionYoloResponse(ok = true, yoloEnabled = false)
+        }
+        return client.sessionYolo(sessionId)
+    }
+
+    suspend fun setSessionYolo(sessionId: String, enabled: Boolean): SessionYoloResponse {
+        if (hermesSession != null) {
+            return SessionYoloResponse(
+                ok = true,
+                yoloEnabled = false,
+                error = "Approval bypass is not available on Direct Hermes hosts. Answer the approval with \"Allow for session\" instead.",
+            )
+        }
+        return client.setSessionYolo(sessionId, enabled)
+    }
 
     suspend fun truncateSessionSnapshot(sessionId: String, keepCount: Int): ChatSessionSnapshot {
         val response = client.truncateSession(sessionId, keepCount)
@@ -618,7 +635,15 @@ class ChatRepository(
         ),
     ).session
 
-    suspend fun approvalPending(sessionId: String): ApprovalPendingResponse = client.approvalPending(sessionId)
+    suspend fun approvalPending(sessionId: String): ApprovalPendingResponse {
+        if (hermesSession != null) {
+            // webui-only REST endpoint; on a gateway host read the live WS prompts instead.
+            return HermesPromptMapping.approvalPending(
+                getOrCreateHermesConversation(sessionId).state.value.blockingPrompts,
+            )
+        }
+        return client.approvalPending(sessionId)
+    }
     suspend fun respondApproval(sessionId: String, choice: ApprovalChoice, approvalId: String?): ApprovalRespondResponse {
         if (hermesSession != null) {
             val eng = getOrCreateHermesConversation(sessionId)
@@ -637,7 +662,16 @@ class ChatRepository(
         }
         return client.respondApproval(sessionId, choice, approvalId)
     }
-    suspend fun clarificationPending(sessionId: String): ClarificationPendingResponse = client.clarifyPending(sessionId)
+    suspend fun clarificationPending(sessionId: String): ClarificationPendingResponse {
+        if (hermesSession != null) {
+            // webui-only REST endpoint; on a gateway host read the live WS prompts instead.
+            return HermesPromptMapping.clarificationPending(
+                getOrCreateHermesConversation(sessionId).state.value.blockingPrompts,
+                sessionId,
+            )
+        }
+        return client.clarifyPending(sessionId)
+    }
     suspend fun respondClarification(sessionId: String, response: String, clarifyId: String?): ClarificationRespondResponse {
         if (hermesSession != null) {
             val eng = getOrCreateHermesConversation(sessionId)
@@ -698,7 +732,12 @@ class ChatRepository(
         }
         return client.models().flattenedModels
     }
-    suspend fun commands() = client.commands().commands.orEmpty()
+    suspend fun commands() = if (hermesSession != null) {
+        // Gateway hosts expose no slash-command catalog; skill suggestions still apply.
+        emptyList()
+    } else {
+        client.commands().commands.orEmpty()
+    }
     suspend fun profilesResponse(): ProfilesResponse {
         if (hermesSession != null) {
             val rpc = HermesRpc(hermesSession.pool.shared(), hermesSession.connection)

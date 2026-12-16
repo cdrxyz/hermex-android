@@ -38,6 +38,7 @@ class HermesApiClient(
     private val onUnauthorized: (HttpUrl) -> Unit = {},
     private val onProfileChanged: suspend (HttpUrl, String) -> Unit = { _, _ -> },
     private val publicMediaDns: Dns = PublicNetworkDns,
+    cookieJarOverride: CookieJar? = null,
 ) {
     private val jsonMediaType = "application/json".toMediaType()
     @OptIn(ExperimentalSerializationApi::class)
@@ -50,6 +51,7 @@ class HermesApiClient(
     private val client: OkHttpClient = client.newBuilder()
         .addNetworkInterceptor(ServerTransportPolicyInterceptor())
         .addNetworkInterceptor(SameOriginCustomHeaderInterceptor(baseUrl, customHeaders))
+        .apply { cookieJarOverride?.let { cookieJar(it) } }
         .build()
     private val publicMediaClient: OkHttpClient = this.client.newBuilder()
         .cookieJar(CookieJar.NO_COOKIES)

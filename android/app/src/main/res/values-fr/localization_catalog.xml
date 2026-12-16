@@ -1357,6 +1357,7 @@
     <string name="l10n_a91bcce893b5de90" formatted="false">"Toujours"</string>
     <string name="l10n_155f0c85e6499af4" formatted="false">"App Lock"</string>
     <string name="l10n_77e88c7d4b303226" formatted="false">"Appearance &amp; Security"</string>
+    <string name="l10n_4a7d1dba5aec2824" formatted="false">"Le contournement des approbations n'est pas disponible sur les hôtes Hermes directs. Répondez à l'approbation avec « Autoriser pour la session » à la place."</string>
     <string name="l10n_8afee906b7d544df" formatted="false">"Authenticate with your device screen lock to continue."</string>
     <string name="l10n_e4327c3717b30d30" formatted="false">"Avatar Color"</string>
     <string name="l10n_4e86699259b96e04" formatted="false">"Avatar Shape"</string>

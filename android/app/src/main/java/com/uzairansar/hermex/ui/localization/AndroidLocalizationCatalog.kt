@@ -1267,6 +1267,7 @@ internal object AndroidLocalizationCatalog {
         "Always" to R.string.l10n_a91bcce893b5de90,
         "App Lock" to R.string.l10n_155f0c85e6499af4,
         "Appearance & Security" to R.string.l10n_77e88c7d4b303226,
+        "Approval bypass is not available on Direct Hermes hosts. Answer the approval with \"Allow for session\" instead." to R.string.l10n_4a7d1dba5aec2824,
         "Authenticate with your device screen lock to continue." to R.string.l10n_8afee906b7d544df,
         "Avatar Color" to R.string.l10n_e4327c3717b30d30,
         "Avatar Shape" to R.string.l10n_4e86699259b96e04,

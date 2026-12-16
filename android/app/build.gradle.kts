@@ -23,8 +23,8 @@ android {
         applicationId = "xyz.cdr.hermex"
         minSdk = 26
         targetSdk = 36
-        versionCode = 37
-        versionName = "2.0.2-dev"
+        versionCode = 38
+        versionName = "2.0.3-dev"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
