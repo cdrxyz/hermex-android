@@ -86,6 +86,13 @@ class HermesConnection(
     }
 
     private val cookieJar = EphemeralCookieJar()
+
+    /**
+     * The connection's in-memory session cookie jar. Shared with the legacy REST client for
+     * this server so gateway REST calls carry the same sign-in cookies as the RPC/WS path
+     * (password cookies stay in memory; nothing is persisted).
+     */
+    val sessionCookieJar: CookieJar get() = cookieJar
     private val signInMutex = Mutex()
     private val platformNoteProfiles = ConcurrentHashMap.newKeySet<String>()
     val unavailableMethods: MutableSet<String> = ConcurrentHashMap.newKeySet()

@@ -117,9 +117,13 @@ class AppContainer(private val application: Application) {
 
     fun apiClient(baseUrl: HttpUrl): HermesApiClient {
         val authGeneration = authRepository.currentAuthGeneration(baseUrl)
+        // Direct Hermes sign-in cookies live in the connection's in-memory jar; share it so
+        // gateway REST calls authenticate like the RPC/WS path instead of arriving cookie-less.
+        val directCookieJar = hermesSession(baseUrl)?.connection?.sessionCookieJar
         return HermesApiClient(
             baseUrl = baseUrl,
             client = okHttpClient,
+            cookieJarOverride = directCookieJar,
             customHeaders = {
                 val serverId = ServerRegistry.normalizedId(baseUrl)
                 registry.customHeaders(serverId)
