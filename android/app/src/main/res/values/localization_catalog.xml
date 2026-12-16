@@ -1364,10 +1364,13 @@
     <string name="l10n_b52b36b7269fbfc5" formatted="false">"Back"</string>
     <string name="l10n_9d0de6c0ee2fc2e7" formatted="false">"Background stream recovery could not start."</string>
     <string name="l10n_5bef692e75b15e80" formatted="false">"Base Branch"</string>
+    <string name="l10n_7092a29470c4b70c" formatted="false">"Bot settings"</string>
     <string name="l10n_4ca88ea465a93d07" formatted="false">"Bots"</string>
     <string name="l10n_eeaeca1bfe701dcf" formatted="false">"Breakdown by Category"</string>
     <string name="l10n_2df57c166c21b929" formatted="false">"Commit selected"</string>
+    <string name="l10n_34befc9fde25510e" formatted="false">"Compacting context…"</string>
     <string name="l10n_8ab72a8e564ba45b" formatted="false">"Connected Apps"</string>
+    <string name="l10n_fd3e796994266a53" formatted="false">"Connecting…"</string>
     <string name="l10n_c31d1af0db3fe525" formatted="false">"Connection Setup Requested"</string>
     <string name="l10n_a81ee7938005c3e5" formatted="false">"Context Files"</string>
     <string name="l10n_8fdb5e04fadec4fa" formatted="false">"Context Window"</string>
@@ -1424,12 +1427,14 @@
     <string name="l10n_3c23b77635ec141d" formatted="false">"MCP Servers"</string>
     <string name="l10n_319164b48d26f2c9" formatted="false">"Managed by another Hermes host (read-only)."</string>
     <string name="l10n_6371d5eb7e49ac72" formatted="false">"Message room… (@handle to address a bot)"</string>
+    <string name="l10n_1d7a2b23aff33a84" formatted="false">"Message {name} (@ to mention)…"</string>
     <string name="l10n_b1d5f68724eeb9cf" formatted="false">"Model Override (optional)"</string>
     <string name="l10n_e384839202c00f8a" formatted="false">"Move to Direct Hermes"</string>
     <string name="l10n_04a7470739d64ba4" formatted="false">"Move to Hermes Guide"</string>
     <string name="l10n_29019b0726241917" formatted="false">"Move to Section…"</string>
     <string name="l10n_2563f2298c5e7405" formatted="false">"Name: Value"</string>
     <string name="l10n_0d9d0df1102b9072" formatted="false">"Needs you"</string>
+    <string name="l10n_9e26e03a362570dd" formatted="false">"Needs your reply"</string>
     <string name="l10n_f9504a1a33700a34" formatted="false">"New Bot"</string>
     <string name="l10n_dd1966fadfe0aa70" formatted="false">"New Group Chat"</string>
     <string name="l10n_7ae4b57d402504b4" formatted="false">"New section name"</string>
@@ -1453,6 +1458,7 @@
     <string name="l10n_363c815836663d85" formatted="false">"Pull Request created:"</string>
     <string name="l10n_d325fcd919384f39" formatted="false">"Queue"</string>
     <string name="l10n_cf408b0b7f77a97a" formatted="false">"Queue paused after stopping"</string>
+    <string name="l10n_8a8b956178c89bb5" formatted="false">"Reconnecting…"</string>
     <string name="l10n_409a421432653b85" formatted="false">"Recording voice note"</string>
     <string name="l10n_bcc228784b3895cc" formatted="false">"Rename Group Room"</string>
     <string name="l10n_b0a5d5ce4b14e0d3" formatted="false">"Require screen lock after 60s in background and shield app switcher."</string>
@@ -1501,7 +1507,9 @@
     <string name="l10n_435367d05b81fd7e" formatted="false">"Voice dictation. Long press to record a voice note."</string>
     <string name="l10n_16d2537aa0b50d70" formatted="false">"Watch live or take over pointer &amp; keyboard"</string>
     <string name="l10n_a0b70b5f11e0036f" formatted="false">"Whole Workspace"</string>
+    <string name="l10n_f59936d73d9da008" formatted="false">"Workers ({count})"</string>
     <string name="l10n_13b7bfcac438e273" formatted="false">"Working…"</string>
     <string name="l10n_36883471dd652dfc" formatted="false">"YOLO (Session)"</string>
     <string name="l10n_9cf992d06586f7ca" formatted="false">"e.g. tiny owl with headphones"</string>
+    <string name="l10n_28c6ed76add1d5c5" formatted="false">"is using a screen"</string>
 </resources>

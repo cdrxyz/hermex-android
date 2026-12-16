@@ -76,6 +76,20 @@ import java.util.concurrent.ConcurrentHashMap
 private const val MESSAGE_PAGE_LIMIT = 50
 private const val HERMES_STREAM_PREFIX = "hermes-stream:"
 
+/**
+ * Synthetic session id prefix for canonical bot chats. `bot-chat:<profile>` routes the
+ * whole session pipeline (ChatViewModel/ChatRoute) onto the profile's canonical Bot Chat
+ * conversation instead of an ExistingSession, so bot chats render exactly like sessions.
+ */
+const val BOT_CHAT_SESSION_PREFIX = "bot-chat:"
+
+fun botChatProfile(sessionId: String): String? =
+    sessionId.takeIf { it.startsWith(BOT_CHAT_SESSION_PREFIX) }
+        ?.removePrefix(BOT_CHAT_SESSION_PREFIX)
+        ?.takeIf { it.isNotBlank() }
+
+fun botChatSessionId(profile: String): String = "$BOT_CHAT_SESSION_PREFIX$profile"
+
 data class ChatSessionSnapshot(
     val messages: List<ChatMessage>,
     val messagesOffset: Int = 0,
@@ -118,13 +132,24 @@ class ChatRepository(
 
     fun hermesConversation(sessionId: String): HermesConversationEngine? = hermesConversations[sessionId]
 
+    /** Returns (creating if needed) the Direct Hermes engine for a session or bot-chat key. */
+    fun ensureHermesConversation(sessionId: String): HermesConversationEngine? {
+        if (hermesSession == null) return null
+        return getOrCreateHermesConversation(sessionId)
+    }
+
     private fun getOrCreateHermesConversation(
         sessionId: String,
         profile: String? = null,
     ): HermesConversationEngine {
         val hermes = requireNotNull(hermesSession)
         return hermesConversations.computeIfAbsent(sessionId) { key ->
-            hermes.createConversation(HermesConversationTarget.ExistingSession(profile = profile, sessionKey = key))
+            val botProfile = botChatProfile(key)
+            if (botProfile != null) {
+                hermes.createConversation(HermesConversationTarget.CanonicalBotChat(profile = botProfile))
+            } else {
+                hermes.createConversation(HermesConversationTarget.ExistingSession(profile = profile, sessionKey = key))
+            }
         }
     }
 

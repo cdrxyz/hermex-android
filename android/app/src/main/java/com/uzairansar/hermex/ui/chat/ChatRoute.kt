@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
@@ -79,6 +80,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.IconButton
@@ -138,6 +140,18 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.uzairansar.hermex.core.runSuspendCatching
 import com.uzairansar.hermex.core.model.ApprovalChoice
 import com.uzairansar.hermex.core.model.ChatMessage
+import com.uzairansar.hermex.core.network.bots.BotLiveStatus
+import com.uzairansar.hermex.core.network.bots.BotMentions
+import com.uzairansar.hermex.core.network.bots.BotProfile
+import com.uzairansar.hermex.core.network.hermes.HermesAttachPhase
+import com.uzairansar.hermex.ui.bots.BotAvatarView
+import com.uzairansar.hermex.ui.bots.BotProfileEditorDialog
+import com.uzairansar.hermex.ui.bots.HermesBlockingPromptCard
+import com.uzairansar.hermex.ui.bots.HermesConnectionOperationCard
+import com.uzairansar.hermex.ui.bots.HermesHostNoticesBar
+import com.uzairansar.hermex.ui.bots.HermesQueuedPromptsPanel
+import com.uzairansar.hermex.ui.bots.HermesSubagentsDialog
+import com.uzairansar.hermex.ui.bots.HermesTurnOutcomeBanner
 import com.uzairansar.hermex.core.model.CompressionReferenceCard
 import com.uzairansar.hermex.core.model.ContextWindowSnapshot
 import com.uzairansar.hermex.core.model.FileResponse
@@ -245,6 +259,7 @@ fun ChatRoute(
     onBack: () -> Unit,
     onOpenWorkspace: () -> Unit,
     onOpenGit: () -> Unit,
+    onOpenBotScreen: ((profile: String, autoTakeOver: Boolean) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val viewModel: ChatViewModel = viewModel(key = viewModelKey, factory = object : ViewModelProvider.Factory {
@@ -535,6 +550,8 @@ fun ChatRoute(
     var regenerateDiscardContext by remember { mutableStateOf<MessageActionContext?>(null) }
     var editMessageDraft by remember { mutableStateOf("") }
     var showsClearConversationConfirmation by rememberSaveable { mutableStateOf(false) }
+    var showsBotWorkersDialog by rememberSaveable { mutableStateOf(false) }
+    var showsBotEditor by rememberSaveable { mutableStateOf(false) }
     var turnDiffPresentation by remember { mutableStateOf<TurnDiffPresentation?>(null) }
     var autoVoiceConsumed by rememberSaveable(sessionId, autoStartVoice) { mutableStateOf(false) }
     var topBarHeightPx by remember(sessionId) { mutableIntStateOf(0) }
@@ -871,7 +888,11 @@ fun ChatRoute(
                     onRetry = viewModel::load,
                 )
             } else if (state.messages.isEmpty() && state.compressionReferenceCard == null && state.pendingClarification == null && state.error == null) {
-                ChatTranscriptEmptyState()
+                if (state.isBotChat) {
+                    BotChatEmptyState(state = state)
+                } else {
+                    ChatTranscriptEmptyState()
+                }
             } else {
                 val renderedMessages = remember(
                     state.messages,
@@ -912,6 +933,16 @@ fun ChatRoute(
                             )
                         }
                     }
+                    if (state.isBotChat && state.botReplacedNotice) {
+                        item("bot-replaced-notice") {
+                            BotReplacedNoticeCard(onContinue = viewModel::acknowledgeReplacedBotChat)
+                        }
+                    }
+                    if (state.isBotChat && state.botHostNotices.isNotEmpty()) {
+                        item("bot-host-notices") {
+                            HermesHostNoticesBar(notices = state.botHostNotices)
+                        }
+                    }
                     state.compressionReferenceCard
                         ?.takeIf { it.afterMessageIndex == null }
                         ?.let { card ->
@@ -927,7 +958,11 @@ fun ChatRoute(
                         },
                     ) { item ->
                         val index = item.index
-                        val message = item.value
+                        val message = if (state.isBotChat && item.value.role == "user") {
+                            item.value.copy(content = BotMentions.displayText(item.value.content.orEmpty()))
+                        } else {
+                            item.value
+                        }
                         val visibleText = message.visibleDisplayText(chatDisplaySettings.hidesAttachmentPaths)
                         val completedToolGroups = state.completedToolCallGroups.filter { it.afterMessageIndex == index }
                         val actionContext = MessageActionContextResolver.contextFor(
@@ -1005,6 +1040,67 @@ fun ChatRoute(
                                         turnDiffPresentation = TurnDiffPresentation(files = listOf(file), initialPath = file.gitPath())
                                     },
                                 )
+                            }
+                        }
+                    }
+                    if (state.isBotChat && state.botScreenUseActive) {
+                        item("bot-screen-card") {
+                            BotScreenUseCard(
+                                botName = state.botDisplayName,
+                                onOpen = { onOpenBotScreen?.invoke(state.botProfile.orEmpty(), false) },
+                                onTakeOver = { onOpenBotScreen?.invoke(state.botProfile.orEmpty(), true) },
+                            )
+                        }
+                    }
+                    if (state.isBotChat && (state.botPendingAdmissions.isNotEmpty() || state.botQueueHeld)) {
+                        item("bot-queued-admissions") {
+                            HermesQueuedPromptsPanel(
+                                admissions = state.botPendingAdmissions,
+                                queueHeld = state.botQueueHeld,
+                                onEdit = viewModel::editQueuedBotPrompt,
+                                onSteer = viewModel::steerQueuedBotPrompt,
+                                onCancel = viewModel::cancelQueuedBotPrompt,
+                                onResumeQueue = viewModel::resumeBotQueue,
+                            )
+                        }
+                    }
+                    state.botBlockingPrompt?.let { prompt ->
+                        item("bot-blocking-${prompt.requestId}") {
+                            HermesBlockingPromptCard(
+                                prompt = prompt,
+                                onAnswerApproval = { _, _ -> },
+                                onEnableYolo = { _ -> },
+                                onAnswerClarifySingle = { _, _ -> },
+                                onAnswerClarifyBatch = { _, _, _ -> },
+                                onSkipClarify = { _ -> },
+                                onAnswerCredential = viewModel::answerBotCredential,
+                                onAnswerVaultSaveLogin = viewModel::answerBotVaultSaveLogin,
+                            )
+                        }
+                    }
+                    state.botConnectionOperation?.let { op ->
+                        item("bot-connection-${op.opId}") {
+                            HermesConnectionOperationCard(
+                                operation = op,
+                                onApproveTarget = { opId, target, env ->
+                                    viewModel.respondBotConnectionTarget(opId, target, approved = true, env = env)
+                                },
+                                onSkipTarget = { opId, target ->
+                                    viewModel.respondBotConnectionTarget(opId, target, approved = false)
+                                },
+                                onContinueWithout = viewModel::continueBotWithoutConnection,
+                            )
+                        }
+                    }
+                    if (state.isBotChat) {
+                        state.botTurnOutcome?.let { outcome ->
+                            if (outcome.status == "error" || !outcome.warning.isNullOrBlank()) {
+                                item("bot-turn-outcome") {
+                                    HermesTurnOutcomeBanner(
+                                        outcome = outcome,
+                                        onRetry = { viewModel.retryLastBotTurn() },
+                                    )
+                                }
                             }
                         }
                     }
@@ -1104,7 +1200,7 @@ fun ChatRoute(
                             isVoiceDictating = isVoiceDictating,
                             isVoiceDictationTranscribing = isVoiceDictationTranscribing,
                             voiceDictationError = voiceDictationError,
-                            streamingSendBehavior = streamingSendBehavior,
+                            streamingSendBehavior = if (state.isBotChat) StreamingSendBehavior.Steer else streamingSendBehavior,
                             primaryActionTintColor = primaryActionTintColor,
                             showSecondaryBar = !isReadingOlderTranscript,
                             onDraftChange = viewModel::updateDraft,
@@ -1139,6 +1235,7 @@ fun ChatRoute(
                             onRemoveAttachment = viewModel::removeAttachment,
                             loadAttachmentImage = viewModel::attachmentImageData,
                             loadAttachmentFile = viewModel::attachmentTextFile,
+                            onMentionPick = viewModel::applyMentionSuggestion,
                         )
                     }
                 }
@@ -1166,6 +1263,16 @@ fun ChatRoute(
                 )
             }
         }
+        if (state.isBotChat) {
+            BotChatTopBar(
+                state = state,
+                onBack = onBack,
+                onOpenWorkers = { showsBotWorkersDialog = true },
+                onOpenScreen = { onOpenBotScreen?.invoke(state.botProfile.orEmpty(), false) },
+                onOpenSettings = { showsBotEditor = true },
+                modifier = Modifier.onSizeChanged { topBarHeightPx = it.height },
+            )
+        } else {
         ChatTopBar(
             title = state.headerTitle,
             subtitle = state.headerSubtitle,
@@ -1182,6 +1289,7 @@ fun ChatRoute(
             onClearConversation = { showsClearConversationConfirmation = true },
             modifier = Modifier.onSizeChanged { topBarHeightPx = it.height },
         )
+        }
     }
 
     turnDiffPresentation?.let { presentation ->
@@ -1253,6 +1361,39 @@ fun ChatRoute(
                 viewModel.clearConversation()
             },
         )
+    }
+
+    if (showsBotWorkersDialog && state.isBotChat) {
+        HermesSubagentsDialog(
+            subagents = state.botSubagents,
+            onLoadTail = viewModel::botSubagentTail,
+            onSteer = viewModel::steerBotSubagent,
+            onInterrupt = viewModel::interruptBotSubagent,
+            onDismiss = { showsBotWorkersDialog = false },
+        )
+    }
+
+    if (showsBotEditor && state.isBotChat) {
+        repository.hermesSession?.let { hermes ->
+            BotProfileEditorDialog(
+                bot = state.botRoster.firstOrNull { it.id == state.botProfile }
+                    ?: BotProfile(
+                        id = state.botProfile.orEmpty(),
+                        isDefault = state.botProfile == "default",
+                        displayName = state.botDisplayName,
+                    ),
+                hermesSession = hermes,
+                onSaved = {
+                    showsBotEditor = false
+                    viewModel.refreshBotRoster()
+                },
+                onDeleted = {
+                    showsBotEditor = false
+                    onBack()
+                },
+                onDismiss = { showsBotEditor = false },
+            )
+        }
     }
 
     if (showsModelPicker) {
@@ -1650,6 +1791,238 @@ private fun AttachmentInfoRow(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun BotChatTopBar(
+    state: ChatUiState,
+    onBack: () -> Unit,
+    onOpenWorkers: () -> Unit,
+    onOpenScreen: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val displayBot = state.botRoster.firstOrNull { it.id == state.botProfile }
+        ?: BotProfile(
+            id = state.botProfile.orEmpty(),
+            isDefault = state.botProfile == "default",
+            displayName = state.botDisplayName,
+        )
+    val statusText = when {
+        state.botPhase == HermesAttachPhase.ATTACHING -> localizedString("Connecting…")
+        state.botPhase == HermesAttachPhase.RECOVERING -> localizedString("Reconnecting…")
+        state.botCompacting -> localizedString("Compacting context…")
+        state.botLiveStatus == BotLiveStatus.WAITING -> localizedString("Needs your reply")
+        state.botLiveStatus == BotLiveStatus.WORKING -> localizedString("Working…")
+        else -> state.sessionModel ?: displayBot.model ?: "@${displayBot.id}"
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .hermexGlass(
+                shape = RectangleShape,
+                castsShadow = false,
+                surfaceLevel = HermexSurfaceLevel.Base,
+                tintEnabled = false,
+                drawsBorder = false,
+                noiseFactor = 0f,
+                blurRadius = 10.dp,
+            )
+            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.68f))
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .testTag("chat_top_bar"),
+    ) {
+        HermexIconButton(
+            label = localizedString("Back"),
+            symbol = "\u2039",
+            onClick = onBack,
+            modifier = Modifier.align(Alignment.CenterStart),
+        )
+        Row(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .padding(horizontal = 118.dp)
+                .clickable(onClick = onOpenSettings),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            BotAvatarView(
+                bot = displayBot.copy(liveStatus = state.botLiveStatus),
+                size = 30.dp,
+                showStatusRing = true,
+            )
+            Column(modifier = Modifier.weight(1f, fill = false)) {
+                Text(
+                    text = displayBot.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (state.botLiveStatus == BotLiveStatus.WAITING) {
+                        Color(0xFFF59E0B)
+                    } else {
+                        MaterialTheme.colorScheme.secondary
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.align(Alignment.CenterEnd),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            if (state.botSubagents.isNotEmpty()) {
+                HermexPillButton(
+                    label = localizedString("Workers ({count})")
+                        .replace("{count}", state.botSubagents.size.toString()),
+                    onClick = onOpenWorkers,
+                )
+            }
+            HermexIconButton(
+                label = localizedString("Screen"),
+                symbol = "\u25A3",
+                onClick = onOpenScreen,
+            )
+            HermexIconButton(
+                label = localizedString("Bot settings"),
+                symbol = "\u2699",
+                onClick = onOpenSettings,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BotChatEmptyState(state: ChatUiState) {
+    val displayBot = state.botRoster.firstOrNull { it.id == state.botProfile }
+        ?: BotProfile(
+            id = state.botProfile.orEmpty(),
+            isDefault = state.botProfile == "default",
+            displayName = state.botDisplayName,
+        )
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(vertical = 48.dp, horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        BotAvatarView(bot = displayBot, size = 64.dp, showStatusRing = false)
+        Text(displayBot.displayName, style = MaterialTheme.typography.titleLarge)
+        if (displayBot.description.isNotBlank()) {
+            Text(
+                displayBot.description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BotReplacedNoticeCard(onContinue: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                localizedString("This bot's main chat was replaced on another device. Tap Continue to write here."),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            HermexPillButton(
+                label = localizedString("Continue"),
+                onClick = onContinue,
+                filled = true,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BotScreenUseCard(
+    botName: String,
+    onOpen: () -> Unit,
+    onTakeOver: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "$botName " + localizedString("is using a screen"),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    localizedString("Watch live or take over pointer & keyboard"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                HermexPillButton(label = localizedString("Open"), onClick = onOpen)
+                HermexPillButton(label = localizedString("Take Over"), onClick = onTakeOver, filled = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BotMentionAutocompleteSurface(
+    suggestions: List<BotMentions.MentionCandidate>,
+    onSelect: (BotMentions.MentionCandidate) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 168.dp)
+            .verticalScroll(rememberScrollState())
+            .hermexGlass(shape = HermexGlassShape, surfaceLevel = HermexSurfaceLevel.Floating)
+            .padding(vertical = 4.dp),
+    ) {
+        suggestions.forEach { candidate ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelect(candidate) }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "@${candidate.handle}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    candidate.bot.displayName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            }
+        }
     }
 }
 
@@ -2191,6 +2564,7 @@ private fun ComposerSurface(
     onRemoveAttachment: (UploadResponse) -> Unit,
     loadAttachmentImage: suspend (String) -> ByteArray?,
     loadAttachmentFile: suspend (String) -> FileResponse?,
+    onMentionPick: (String) -> Unit = {},
 ) {
     var previewAttachment by remember { mutableStateOf<UploadResponse?>(null) }
     val messageDescription = localizedString("message").replaceFirstChar { character ->
@@ -2241,6 +2615,12 @@ private fun ComposerSurface(
             isVoiceDictating -> ComposerVoiceDictationStatus("Listening...", isError = false)
             voiceDictationError != null -> ComposerVoiceDictationStatus(voiceDictationError, isError = true)
         }
+        if (state.mentionSuggestions.isNotEmpty()) {
+            BotMentionAutocompleteSurface(
+                suggestions = state.mentionSuggestions,
+                onSelect = { candidate -> onMentionPick(candidate.handle) },
+            )
+        }
         if (slashAutocompleteResult.isVisible) {
             SlashAutocompleteSurface(
                 result = slashAutocompleteResult,
@@ -2287,7 +2667,12 @@ private fun ComposerSurface(
                     ) {
                         if (state.draft.isEmpty()) {
                             Text(
-                                localizedString(if (state.isViewingCachedData) "Reconnect to send messages." else "Ask anything... /commands"),
+                                when {
+                                    state.isViewingCachedData -> localizedString("Reconnect to send messages.")
+                                    state.isBotChat -> localizedString("Message {name} (@ to mention)…")
+                                        .replace("{name}", state.botDisplayName)
+                                    else -> localizedString("Ask anything... /commands")
+                                },
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.secondary,
                             )
