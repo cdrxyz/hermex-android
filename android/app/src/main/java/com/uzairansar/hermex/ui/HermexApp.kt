@@ -44,7 +44,7 @@ import androidx.navigation.navArgument
 import com.uzairansar.hermex.AppContainer
 import com.uzairansar.hermex.BuildConfig
 import com.uzairansar.hermex.data.repository.AuthState
-import com.uzairansar.hermex.ui.bots.BotChatRoute
+import com.uzairansar.hermex.data.repository.botChatSessionId
 import com.uzairansar.hermex.ui.bots.BotRoomRoute
 import com.uzairansar.hermex.ui.bots.BotScreenRoute
 import com.uzairansar.hermex.ui.bots.HermesHomeShell
@@ -487,11 +487,18 @@ fun HermexApp(
                     val hermesSession = server?.let { container.hermesSession(it) }
                     val profile = requireNotNull(entry.arguments?.getString("profile"))
                     if (hermesSession != null) {
-                        BotChatRoute(
-                            profileName = profile,
-                            hermesSession = hermesSession,
+                        ChatRoute(
+                            sessionId = botChatSessionId(profile),
+                            serverId = activeServerKey ?: server.toString(),
+                            viewModelKey = "chat:$activeServerKey:${botChatSessionId(profile)}",
+                            repository = container.chatRepository(server),
+                            localSettingsRepository = container.localSettingsRepository,
+                            activeHeaderColorHex = headerLogoColorHex,
+                            sharedDraftStore = container.sharedDraftStore,
                             onBack = { navController.popBackStack() },
-                            onOpenScreen = { targetProfile, autoTakeOver ->
+                            onOpenWorkspace = {},
+                            onOpenGit = {},
+                            onOpenBotScreen = { targetProfile, autoTakeOver ->
                                 navController.navigateSingleTop(
                                     "bot-screen/${Uri.encode(targetProfile)}?takeOver=$autoTakeOver",
                                 )

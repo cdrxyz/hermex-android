@@ -56,7 +56,7 @@ import com.uzairansar.hermex.ui.localization.localizedString
 /**
  * Reusable Direct Hermes conversation overlays (Blocking Prompts, Connection Operations,
  * Queued Admissions + Held Queue Resume, Host Notices, Turn Outcome errors, and Delegated Workers).
- * Shared between `BotChatRoute` and `ChatRoute`.
+ * Shared between `ChatRoute` (session and canonical bot-chat modes) and `BotRoomRoute`.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

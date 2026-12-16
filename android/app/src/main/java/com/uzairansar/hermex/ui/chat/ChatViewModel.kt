@@ -40,7 +40,18 @@ import com.uzairansar.hermex.core.model.isConfirmedPersonalityMutation
 import com.uzairansar.hermex.core.model.isConfirmedYoloMutation
 import com.uzairansar.hermex.core.network.SseEvent
 import com.uzairansar.hermex.core.network.HermesJson
+import com.uzairansar.hermex.core.network.bots.BotLiveStatus
+import com.uzairansar.hermex.core.network.bots.BotMentions
+import com.uzairansar.hermex.core.network.bots.BotProfile
+import com.uzairansar.hermex.core.network.hermes.HermesAttachPhase
+import com.uzairansar.hermex.core.network.hermes.HermesBlockingPrompt
+import com.uzairansar.hermex.core.network.hermes.HermesConnectionOperation
+import com.uzairansar.hermex.core.network.hermes.HermesHostNotice
+import com.uzairansar.hermex.core.network.hermes.HermesPendingAdmission
+import com.uzairansar.hermex.core.network.hermes.HermesSubagentInfo
+import com.uzairansar.hermex.core.network.hermes.HermesTurnOutcome
 import com.uzairansar.hermex.data.repository.ChatSessionSnapshot
+import com.uzairansar.hermex.data.repository.botChatProfile
 import com.uzairansar.hermex.data.preferences.StreamingSendBehavior
 import com.uzairansar.hermex.data.repository.ChatRepository
 import com.uzairansar.hermex.data.repository.ResultState
@@ -332,7 +343,41 @@ data class ChatUiState(
     val openSessionId: String? = null,
     val notice: String? = null,
     val error: String? = null,
+    // Canonical bot-chat mode: the session pipeline renders a profile's Bot Chat.
+    val botProfile: String? = null,
+    val botRoster: List<BotProfile> = emptyList(),
+    val botPhase: HermesAttachPhase = HermesAttachPhase.DISCONNECTED,
+    val botCompacting: Boolean = false,
+    val botScreenUseActive: Boolean = false,
+    val botReplacedNotice: Boolean = false,
+    val botSubagents: List<HermesSubagentInfo> = emptyList(),
+    val botPendingAdmissions: List<HermesPendingAdmission> = emptyList(),
+    val botQueueHeld: Boolean = false,
+    val botHostNotices: List<HermesHostNotice> = emptyList(),
+    val botBlockingPrompt: HermesBlockingPrompt? = null,
+    val botConnectionOperation: HermesConnectionOperation? = null,
+    val botTurnOutcome: HermesTurnOutcome? = null,
+    val mentionSuggestions: List<BotMentions.MentionCandidate> = emptyList(),
 ) {
+    val isBotChat: Boolean get() = botProfile != null
+
+    val botDisplayName: String
+        get() {
+            val profile = botProfile ?: return ""
+            return botRoster.firstOrNull { it.id == profile }?.displayName
+                ?: if (profile == "default") "Hermes" else profile
+        }
+
+    val botDescription: String
+        get() = botRoster.firstOrNull { it.id == botProfile }?.description.orEmpty()
+
+    val botLiveStatus: BotLiveStatus
+        get() = when {
+            botBlockingPrompt != null || botConnectionOperation != null ||
+                pendingApproval != null || pendingClarification != null -> BotLiveStatus.WAITING
+            isStreaming -> BotLiveStatus.WORKING
+            else -> BotLiveStatus.IDLE
+        }
     val isRecoveringStream: Boolean
         get() = activeStreamRecoveryState != ActiveStreamRecoveryState.Idle
 
@@ -346,7 +391,7 @@ data class ChatUiState(
         )
 
     val showsProfileControl: Boolean
-        get() = profileOptions.isNotEmpty() && !isSingleProfileMode
+        get() = profileOptions.isNotEmpty() && !isSingleProfileMode && !isBotChat
 
     val isUploadingAttachment: Boolean
         get() = attachmentUploadsInFlight > 0
@@ -358,6 +403,9 @@ class ChatViewModel internal constructor(
     private val pendingStateStore: ChatPendingStateStore? = null,
 ) : ViewModel() {
     private val registryKey = "${repository.serverUrl}\u0000$sessionId"
+    private val botProfile: String? = botChatProfile(sessionId)
+    private var botStateJob: Job? = null
+    private var lastSentBotText: String? = null
     private val _state = MutableStateFlow(ChatUiState())
     val state: StateFlow<ChatUiState> = _state
     private var streamJob: Job? = null
@@ -426,14 +474,166 @@ class ChatViewModel internal constructor(
         importedSharedDraftCreatedAtEpochMillis = persisted?.importedSharedDraftCreatedAtEpochMillis
         importedSharedDraftRemainder = persisted?.importedSharedDraftRemainder.orEmpty()
         currentBtwTask?.let { BtwTaskRegistry.save(registryKey, it) }
+        if (botProfile != null) {
+            _state.update { it.copy(botProfile = botProfile, activeProfileName = botProfile) }
+            startBotStateCollection()
+        }
         load()
         loadComposerConfig()
         refreshApprovalBypassState()
         resumePendingLocalUploads()
     }
 
+    /**
+     * Bot-chat mode: mirror the canonical conversation's bot-specific live state (screen use,
+     * workers, queued prompts, host notices, non-approval blocking prompts) into the shared
+     * session UI state. Transcript messages stay owned by the normal load/stream pipeline.
+     */
+    private fun startBotStateCollection() {
+        botStateJob?.cancel()
+        botStateJob = viewModelScope.launch {
+            refreshBotRoster()
+            val engine = repository.ensureHermesConversation(sessionId) ?: return@launch
+            engine.state.collect { conv ->
+                _state.update {
+                    it.copy(
+                        botPhase = conv.phase,
+                        botCompacting = conv.isCompacting,
+                        botScreenUseActive = conv.screenUseActive,
+                        botReplacedNotice = conv.followedReplacedBotChat,
+                        botSubagents = conv.subagents,
+                        botPendingAdmissions = conv.pendingAdmissions,
+                        botQueueHeld = conv.queueHeld,
+                        botHostNotices = conv.hostNotices,
+                        botBlockingPrompt = conv.activeBlockingPrompt?.takeIf { prompt ->
+                            prompt !is HermesBlockingPrompt.Approval && prompt !is HermesBlockingPrompt.Clarify
+                        },
+                        botConnectionOperation = conv.pendingConnection,
+                        botTurnOutcome = conv.lastTurnOutcome,
+                    )
+                }
+            }
+        }
+    }
+
+    fun refreshBotRoster() {
+        val hermes = repository.hermesSession ?: return
+        viewModelScope.launch {
+            runSuspendCatching { hermes.bots.loadRoster() }.onSuccess { snap ->
+                _state.update { it.copy(botRoster = snap.bots) }
+                recomputeMentionSuggestions()
+            }
+        }
+    }
+
+    private fun recomputeMentionSuggestions() {
+        val snapshot = _state.value
+        if (snapshot.botProfile == null) return
+        val query = BotMentions.extractActiveQuery(snapshot.draft)
+        val suggestions = if (query == null) {
+            emptyList()
+        } else {
+            BotMentions.autocomplete(
+                query = query,
+                roster = snapshot.botRoster,
+                activeBotId = snapshot.botProfile,
+            )
+        }
+        _state.update { it.copy(mentionSuggestions = suggestions) }
+    }
+
+    fun applyMentionSuggestion(handle: String) {
+        val completed = BotMentions.applyCompletion(_state.value.draft, handle)
+        updateDraft(completed)
+    }
+
+    private fun botAnnotated(text: String): String {
+        val snapshot = _state.value
+        val profile = snapshot.botProfile ?: return text
+        return BotMentions.annotatePrompt(text, snapshot.botRoster, profile)
+    }
+
+    fun acknowledgeReplacedBotChat() {
+        viewModelScope.launch {
+            runSuspendCatching {
+                repository.ensureHermesConversation(sessionId)?.acknowledgeReplacedBotChatNotice()
+            }
+        }
+    }
+
+    fun retryLastBotTurn() {
+        val text = lastSentBotText ?: return
+        viewModelScope.launch { submitMessage(text, _state.value) }
+    }
+
+    suspend fun botSubagentTail(subagentId: String): String =
+        repository.ensureHermesConversation(sessionId)?.subagentTail(subagentId).orEmpty()
+
+    fun steerBotSubagent(subagentId: String, text: String) {
+        viewModelScope.launch {
+            runSuspendCatching { repository.ensureHermesConversation(sessionId)?.steerSubagent(subagentId, text) }
+        }
+    }
+
+    fun interruptBotSubagent(subagentId: String) {
+        viewModelScope.launch {
+            runSuspendCatching { repository.ensureHermesConversation(sessionId)?.interruptSubagent(subagentId) }
+        }
+    }
+
+    fun editQueuedBotPrompt(admissionId: String, text: String) {
+        viewModelScope.launch {
+            runSuspendCatching { repository.ensureHermesConversation(sessionId)?.replaceQueuedPrompt(admissionId, text) }
+        }
+    }
+
+    fun steerQueuedBotPrompt(admissionId: String) {
+        viewModelScope.launch {
+            runSuspendCatching { repository.ensureHermesConversation(sessionId)?.steerQueuedPrompt(admissionId) }
+        }
+    }
+
+    fun cancelQueuedBotPrompt(admissionId: String) {
+        viewModelScope.launch {
+            runSuspendCatching { repository.ensureHermesConversation(sessionId)?.cancelQueuedPrompt(admissionId) }
+        }
+    }
+
+    fun resumeBotQueue() {
+        viewModelScope.launch {
+            runSuspendCatching { repository.ensureHermesConversation(sessionId)?.resumeHeldQueue() }
+        }
+    }
+
+    fun answerBotCredential(prompt: HermesBlockingPrompt.Credential, value: String) {
+        viewModelScope.launch {
+            runSuspendCatching { repository.ensureHermesConversation(sessionId)?.answerCredential(prompt, value) }
+        }
+    }
+
+    fun answerBotVaultSaveLogin(prompt: HermesBlockingPrompt.Credential, identifier: String, password: String) {
+        viewModelScope.launch {
+            runSuspendCatching { repository.ensureHermesConversation(sessionId)?.answerVaultSaveLogin(prompt, identifier, password) }
+        }
+    }
+
+    fun respondBotConnectionTarget(opId: String, target: String, approved: Boolean, env: Map<String, String> = emptyMap()) {
+        viewModelScope.launch {
+            runSuspendCatching {
+                repository.ensureHermesConversation(sessionId)?.respondConnectionTarget(opId, target, approved = approved, env = env)
+            }
+        }
+    }
+
+    fun continueBotWithoutConnection(opId: String) {
+        viewModelScope.launch {
+            runSuspendCatching { repository.ensureHermesConversation(sessionId)?.continueWithoutConnection(opId) }
+        }
+    }
+
     fun updateDraft(value: String) {
         _state.update { it.copy(draft = value, error = null, notice = null) }
+        recomputeMentionSuggestions()
         draftPersistenceJob?.cancel()
         draftPersistenceJob = viewModelScope.launch {
             delay(ChatDraftPersistencePolicy.DebounceMillis)
@@ -446,6 +646,7 @@ class ChatViewModel internal constructor(
 
     override fun onCleared() {
         isClearing = true
+        botStateJob?.cancel()
         draftPersistenceJob?.cancel()
         runCatching { persistPendingState(durable = true) }
         streamJob?.cancel()
@@ -649,7 +850,9 @@ class ChatViewModel internal constructor(
                 coroutineScope {
                     val models = async { repository.models() }
                     val profiles = async { repository.profilesResponse() }
-                    val workspaces = async { repository.workspaces() }
+                    val workspaces = async {
+                        if (botProfile == null) repository.workspaces() else WorkspacesResponse()
+                    }
                     val skills = async {
                         try {
                             repository.skills()
@@ -1837,10 +2040,11 @@ class ChatViewModel internal constructor(
         var acceptedStreamId: String? = null
         return try {
             val explicitModelPick = snapshot.pendingExplicitModelPick && snapshot.selectedModel?.modelIdentity != null
+            if (botProfile != null) lastSentBotText = text
             val streamId = withContext(NonCancellable + Dispatchers.IO) {
                 repository.send(
                     sessionId,
-                    text,
+                    botAnnotated(text),
                     model = snapshot.selectedModel,
                     profile = snapshot.selectedProfile,
                     profileName = snapshot.selectedProfile?.name
@@ -2171,7 +2375,7 @@ class ChatViewModel internal constructor(
         }
         viewModelScope.launch {
             _state.update { it.copy(isRunningSessionAction = true, error = null, notice = null) }
-            runSuspendCatching { repository.steer(sessionId, text) }
+            runSuspendCatching { repository.steer(sessionId, botAnnotated(text)) }
                 .onSuccess { response ->
                     val responseError = response.error?.takeIf { it.isNotBlank() }
                     val accepted = response.accepted != false && responseError == null
