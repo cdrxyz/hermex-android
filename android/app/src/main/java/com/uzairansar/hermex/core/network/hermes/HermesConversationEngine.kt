@@ -11,12 +11,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -169,6 +172,7 @@ class HermesConversationEngine(
     @Volatile
     private var replacedChatWriteBlocked: Boolean = false
 
+    private val attachMutex = Mutex()
     private val heldFrames = mutableListOf<HermesGatewayEvent>()
     private var eventCollectorJob: Job? = null
     private var requestCollectorJob: Job? = null
@@ -185,7 +189,15 @@ class HermesConversationEngine(
     val state: StateFlow<HermesConversationState> = _state.asStateFlow()
 
     suspend fun attach(): HermesConversationState {
-        reconnectJob?.cancel()
+        if (currentCoroutineContext()[Job] != reconnectJob) {
+            reconnectJob?.cancel()
+        }
+        return attachMutex.withLock {
+            attachLocked()
+        }
+    }
+
+    private suspend fun attachLocked(): HermesConversationState {
         _state.update {
             it.copy(
                 phase = if (it.messages.isEmpty()) HermesAttachPhase.ATTACHING else HermesAttachPhase.RECOVERING,
@@ -329,8 +341,7 @@ class HermesConversationEngine(
         text: String,
         attachments: List<Pair<String, String>> = emptyList(),
         titlePreview: String? = null,
-    ): String? {
-        val (currentRpc, runtimeId, profile) = requireWritable()
+    ): String? = withResubscribeRetry { currentRpc, runtimeId, profile ->
         val reply = currentRpc.promptSubmit(
             sessionId = runtimeId,
             text = text,
@@ -339,11 +350,10 @@ class HermesConversationEngine(
             attachments = attachments,
             titlePreview = titlePreview,
         )
-        return reply["admission_id"]?.jsonPrimitive?.contentOrNull
+        reply["admission_id"]?.jsonPrimitive?.contentOrNull
     }
 
-    suspend fun steer(text: String): String {
-        val (currentRpc, runtimeId, profile) = requireWritable()
+    suspend fun steer(text: String): String = withResubscribeRetry { currentRpc, runtimeId, profile ->
         dismissConnectionIfOpen(currentRpc, runtimeId)
         val reply = currentRpc.sessionSteer(
             sessionId = runtimeId,
@@ -351,22 +361,20 @@ class HermesConversationEngine(
             profile = profile,
             executionGeneration = _state.value.executionGeneration,
         )
-        return reply["status"]?.jsonPrimitive?.contentOrNull ?: "queued"
+        reply["status"]?.jsonPrimitive?.contentOrNull ?: "queued"
     }
 
-    suspend fun redirect(text: String): String {
-        val (currentRpc, runtimeId, profile) = requireWritable()
+    suspend fun redirect(text: String): String = withResubscribeRetry { currentRpc, runtimeId, profile ->
         val reply = currentRpc.sessionRedirect(
             sessionId = runtimeId,
             text = text,
             profile = profile,
             executionGeneration = _state.value.executionGeneration,
         )
-        return reply["status"]?.jsonPrimitive?.contentOrNull ?: "redirected"
+        reply["status"]?.jsonPrimitive?.contentOrNull ?: "redirected"
     }
 
-    suspend fun stop(holdQueue: Boolean = true) {
-        val (currentRpc, runtimeId, profile) = requireWritable()
+    suspend fun stop(holdQueue: Boolean = true) = withResubscribeRetry { currentRpc, runtimeId, profile ->
         val isCanonical = gateway?.speaksCanonicalProtocol == true
         if (isCanonical && !holdQueue) {
             _state.value.pendingAdmissions.forEach { pending ->
@@ -381,36 +389,30 @@ class HermesConversationEngine(
         )
     }
 
-    suspend fun replaceQueuedPrompt(admissionId: String, newText: String) {
-        val (currentRpc, runtimeId, profile) = requireWritable()
+    suspend fun replaceQueuedPrompt(admissionId: String, newText: String) = withResubscribeRetry { currentRpc, runtimeId, profile ->
         currentRpc.promptReplaceQueued(runtimeId, profile, admissionId, newText)
     }
 
-    suspend fun steerQueuedPrompt(admissionId: String) {
-        val (currentRpc, runtimeId, profile) = requireWritable()
+    suspend fun steerQueuedPrompt(admissionId: String) = withResubscribeRetry { currentRpc, runtimeId, profile ->
         currentRpc.promptSteerQueued(runtimeId, profile, admissionId)
     }
 
-    suspend fun cancelQueuedPrompt(admissionId: String) {
-        val (currentRpc, runtimeId, profile) = requireWritable()
+    suspend fun cancelQueuedPrompt(admissionId: String) = withResubscribeRetry { currentRpc, runtimeId, profile ->
         currentRpc.promptCancel(runtimeId, profile, admissionId)
     }
 
-    suspend fun resumeHeldQueue() {
-        val (currentRpc, runtimeId, profile) = requireWritable()
+    suspend fun resumeHeldQueue() = withResubscribeRetry { currentRpc, runtimeId, profile ->
         currentRpc.promptResumeQueue(runtimeId, profile)
         _state.update { it.copy(queueHeld = false) }
     }
 
-    suspend fun discardUnknownTurn(admissionId: String) {
-        val (currentRpc, runtimeId, profile) = requireWritable()
+    suspend fun discardUnknownTurn(admissionId: String) = withResubscribeRetry { currentRpc, runtimeId, profile ->
         currentRpc.promptResolveUnknown(runtimeId, admissionId, profile, _state.value.executionGeneration)
     }
 
     // --- Blocking Prompt Responses ---
 
-    suspend fun answerApproval(prompt: HermesBlockingPrompt.Approval, choice: String) {
-        val (currentRpc, runtimeId, profile) = requireWritable()
+    suspend fun answerApproval(prompt: HermesBlockingPrompt.Approval, choice: String) = withResubscribeRetry { currentRpc, runtimeId, profile ->
         currentRpc.approvalRespond(
             sessionId = runtimeId,
             requestId = prompt.requestId,
@@ -422,19 +424,19 @@ class HermesConversationEngine(
     }
 
     suspend fun enableYoloAndApprove(prompt: HermesBlockingPrompt.Approval) {
-        val (currentRpc, runtimeId, profile) = requireWritable()
-        currentRpc.configSet(
-            key = "yolo",
-            value = "on",
-            sessionId = runtimeId,
-            profile = profile,
-            scope = "session",
-        )
+        withResubscribeRetry { currentRpc, runtimeId, profile ->
+            currentRpc.configSet(
+                key = "yolo",
+                value = "on",
+                sessionId = runtimeId,
+                profile = profile,
+                scope = "session",
+            )
+        }
         answerApproval(prompt, "once")
     }
 
-    suspend fun answerClarifySingle(prompt: HermesBlockingPrompt.Clarify, answer: String) {
-        val (currentRpc, runtimeId, profile) = requireWritable()
+    suspend fun answerClarifySingle(prompt: HermesBlockingPrompt.Clarify, answer: String) = withResubscribeRetry { currentRpc, runtimeId, profile ->
         currentRpc.clarifyRespond(
             sessionId = runtimeId,
             requestId = prompt.requestId,
@@ -445,8 +447,7 @@ class HermesConversationEngine(
         removePrompt(prompt.requestId)
     }
 
-    suspend fun answerClarifyBatchQuestion(prompt: HermesBlockingPrompt.Clarify, questionId: String, answer: String) {
-        val (currentRpc, _, _) = requireWritable()
+    suspend fun answerClarifyBatchQuestion(prompt: HermesBlockingPrompt.Clarify, questionId: String, answer: String) = withResubscribeRetry { currentRpc, _, _ ->
         val reply = currentRpc.clarifyLock(prompt.requestId, questionId, answer)
         val remaining = reply["remaining"]?.jsonArray.orEmpty()
         if (remaining.isEmpty()) {
@@ -480,8 +481,7 @@ class HermesConversationEngine(
         }
     }
 
-    suspend fun answerCredential(prompt: HermesBlockingPrompt.Credential, value: String) {
-        val (currentRpc, _, _) = requireWritable()
+    suspend fun answerCredential(prompt: HermesBlockingPrompt.Credential, value: String) = withResubscribeRetry { currentRpc, _, _ ->
         currentRpc.requestAnswer(prompt.requestId, buildJsonObject { put("value", value) })
         removePrompt(prompt.requestId)
     }
@@ -497,8 +497,7 @@ class HermesConversationEngine(
         answerCredential(prompt, encoded)
     }
 
-    suspend fun respondConnectionTarget(opId: String, targetName: String, approved: Boolean, env: Map<String, String> = emptyMap()) {
-        val (currentRpc, runtimeId, _) = requireWritable()
+    suspend fun respondConnectionTarget(opId: String, targetName: String, approved: Boolean, env: Map<String, String> = emptyMap()) = withResubscribeRetry { currentRpc, runtimeId, _ ->
         val result = buildJsonObject {
             put("targets", buildJsonArray {
                 add(buildJsonObject {
@@ -516,8 +515,7 @@ class HermesConversationEngine(
         }
     }
 
-    suspend fun continueWithoutConnection(opId: String) {
-        val (currentRpc, runtimeId, _) = requireWritable()
+    suspend fun continueWithoutConnection(opId: String) = withResubscribeRetry { currentRpc, runtimeId, _ ->
         currentRpc.connectionRespond(opId, runtimeId, buildJsonObject { put("settled_by", "continue") })
         _state.update { it.copy(pendingConnection = null) }
     }
@@ -568,35 +566,56 @@ class HermesConversationEngine(
         return reply["status"]?.jsonPrimitive?.contentOrNull ?: "queued"
     }
 
-    suspend fun setModel(model: String, provider: String, confirm: Boolean = false): JsonObject {
-        val (currentRpc, runtimeId, profile) = requireWritable()
-        return if (gateway?.speaksCanonicalProtocol == true) {
-            currentRpc.sessionMutate(
-                sessionId = runtimeId,
-                profile = profile,
-                operation = "model",
-                payload = buildJsonObject {
-                    put("model", model)
-                    put("provider", provider)
-                    if (confirm) put("confirm", true)
-                },
-                expectedRevision = _state.value.revision,
-                expectedGeneration = _state.value.executionGeneration,
-            )
-        } else {
-            currentRpc.configSet(
-                key = "model",
-                value = "$model --provider $provider --session",
-                sessionId = runtimeId,
-                profile = profile,
-                scope = "session",
-                confirmExpensiveModel = confirm,
-            )
+    suspend fun setModel(model: String, provider: String, confirm: Boolean = false): JsonObject =
+        withResubscribeRetry(retryFenceRefusal = true) { currentRpc, runtimeId, profile ->
+            val reply = if (gateway?.speaksCanonicalProtocol == true) {
+                currentRpc.sessionMutate(
+                    sessionId = runtimeId,
+                    profile = profile,
+                    operation = "model",
+                    payload = buildJsonObject {
+                        put("model", model)
+                        if (provider.isNotBlank()) put("provider", provider)
+                    },
+                    expectedRevision = _state.value.revision,
+                    expectedGeneration = _state.value.executionGeneration,
+                )
+            } else {
+                val value = if (provider.isNotBlank()) "$model --provider $provider --session" else "$model --session"
+                currentRpc.configSet(
+                    key = "model",
+                    value = value,
+                    sessionId = runtimeId,
+                    profile = profile,
+                    scope = "session",
+                    confirmExpensiveModel = confirm,
+                )
+            }
+            val updatedModel = reply["model"]?.jsonPrimitive?.contentOrNull ?: model
+            val updatedProvider = reply["provider"]?.jsonPrimitive?.contentOrNull
+                ?: provider.takeIf { it.isNotBlank() }
+            val updatedRevision = reply["revision"]?.jsonPrimitive?.longOrNull
+            val updatedGeneration = reply["execution_generation"]?.jsonPrimitive?.longOrNull
+            _state.update {
+                it.copy(
+                    model = updatedModel,
+                    provider = updatedProvider ?: it.provider,
+                    revision = updatedRevision ?: it.revision,
+                    executionGeneration = updatedGeneration ?: it.executionGeneration,
+                )
+            }
+            reply
         }
-    }
 
-    suspend fun setReasoningEffort(effort: String) {
-        val (currentRpc, runtimeId, profile) = requireWritable()
+    suspend fun setWorkspace(cwd: String): JsonObject =
+        withResubscribeRetry { currentRpc, runtimeId, profile ->
+            val key = _state.value.storedSessionKey ?: runtimeId
+            val reply = currentRpc.sessionWorkspaceMove(sessionKey = key, cwd = cwd, profile = profile)
+            _state.update { it.copy(cwd = cwd) }
+            reply
+        }
+
+    suspend fun setReasoningEffort(effort: String) = withResubscribeRetry { currentRpc, runtimeId, profile ->
         currentRpc.configSet(
             key = "reasoning",
             value = effort,
@@ -606,8 +625,7 @@ class HermesConversationEngine(
         )
     }
 
-    suspend fun setFastMode(enabled: Boolean) {
-        val (currentRpc, runtimeId, profile) = requireWritable()
+    suspend fun setFastMode(enabled: Boolean) = withResubscribeRetry { currentRpc, runtimeId, profile ->
         currentRpc.configSet(
             key = "fast",
             value = if (enabled) "fast" else "normal",
@@ -617,8 +635,7 @@ class HermesConversationEngine(
         )
     }
 
-    suspend fun setPersonality(name: String) {
-        val (currentRpc, runtimeId, profile) = requireWritable()
+    suspend fun setPersonality(name: String) = withResubscribeRetry { currentRpc, runtimeId, profile ->
         currentRpc.configSet(
             key = "personality",
             value = name,
@@ -628,40 +645,40 @@ class HermesConversationEngine(
         )
     }
 
-    suspend fun compress(focusTopic: String? = null): JsonObject {
-        val (currentRpc, runtimeId, profile) = requireWritable()
-        return if (gateway?.speaksCanonicalProtocol == true) {
-            currentRpc.sessionMutate(
-                sessionId = runtimeId,
-                profile = profile,
-                operation = "compress",
-                payload = buildJsonObject {
-                    if (!focusTopic.isNullOrBlank()) put("focus", focusTopic)
-                },
-                expectedRevision = _state.value.revision,
-                expectedGeneration = _state.value.executionGeneration,
-                timeoutMillis = 660_000L,
-            )
-        } else {
-            currentRpc.sessionCompress(runtimeId, profile, focusTopic)
+    suspend fun compress(focusTopic: String? = null): JsonObject =
+        withResubscribeRetry(retryFenceRefusal = true) { currentRpc, runtimeId, profile ->
+            if (gateway?.speaksCanonicalProtocol == true) {
+                currentRpc.sessionMutate(
+                    sessionId = runtimeId,
+                    profile = profile,
+                    operation = "compress",
+                    payload = buildJsonObject {
+                        if (!focusTopic.isNullOrBlank()) put("focus", focusTopic)
+                    },
+                    expectedRevision = _state.value.revision,
+                    expectedGeneration = _state.value.executionGeneration,
+                    timeoutMillis = 660_000L,
+                )
+            } else {
+                currentRpc.sessionCompress(runtimeId, profile, focusTopic)
+            }
         }
-    }
 
-    suspend fun undo(lastUserRowId: Long? = null): JsonObject {
-        val (currentRpc, runtimeId, profile) = requireWritable()
-        return if (gateway?.speaksCanonicalProtocol == true && lastUserRowId != null) {
-            currentRpc.sessionMutate(
-                sessionId = runtimeId,
-                profile = profile,
-                operation = "rewind",
-                payload = buildJsonObject { put("target_message_id", lastUserRowId) },
-                expectedRevision = _state.value.revision,
-                expectedGeneration = _state.value.executionGeneration,
-            )
-        } else {
-            currentRpc.sessionUndo(runtimeId)
+    suspend fun undo(lastUserRowId: Long? = null): JsonObject =
+        withResubscribeRetry(retryFenceRefusal = true) { currentRpc, runtimeId, profile ->
+            if (gateway?.speaksCanonicalProtocol == true && lastUserRowId != null) {
+                currentRpc.sessionMutate(
+                    sessionId = runtimeId,
+                    profile = profile,
+                    operation = "rewind",
+                    payload = buildJsonObject { put("target_message_id", lastUserRowId) },
+                    expectedRevision = _state.value.revision,
+                    expectedGeneration = _state.value.executionGeneration,
+                )
+            } else {
+                currentRpc.sessionUndo(runtimeId)
+            }
         }
-    }
 
     fun dismissHostNotice(notice: HermesHostNotice) {
         _state.update { current ->
@@ -1282,8 +1299,71 @@ class HermesConversationEngine(
         return requireAttached()
     }
 
+    /**
+     * Ensures the conversation has an active gateway socket and a live subscription for the
+     * current session before issuing a write RPC. Without this, a WebSocket reconnect between
+     * `attach()` and `prompt.submit`/`session.mutate` sends the RPC on a fresh unsubscribed
+     * socket and the gateway refuses it with `permission_denied (field=subscription, resume required)`.
+     */
+    private suspend fun ensureWritable(): Triple<HermesRpc, String, String?> {
+        if (replacedChatWriteBlocked) {
+            throw HermesFailure.ResumeRefused("This Bot Chat was replaced on the host. Acknowledge the notice before sending.")
+        }
+        val currentGw = gateway
+        val currentRpc = rpc
+        val currentState = _state.value
+        val runtimeId = currentState.runtimeSessionId
+        val needsAttach = currentGw == null ||
+            currentRpc == null ||
+            runtimeId == null ||
+            currentState.phase != HermesAttachPhase.CONNECTED ||
+            !currentGw.hasSubscription(currentState.profile, runtimeId)
+        if (needsAttach) {
+            attach()
+        }
+        return requireWritable()
+    }
+
+    private suspend fun <T> withResubscribeRetry(
+        retryFenceRefusal: Boolean = false,
+        block: suspend (HermesRpc, String, String?) -> T,
+    ): T {
+        val (currentRpc, runtimeId, profile) = ensureWritable()
+        return try {
+            block(currentRpc, runtimeId, profile)
+        } catch (error: HermesFailure.RpcError) {
+            if (isSubscriptionPermissionError(error)) {
+                attach()
+                val (retryRpc, retryRuntimeId, retryProfile) = requireWritable()
+                block(retryRpc, retryRuntimeId, retryProfile)
+            } else {
+                throw error
+            }
+        } catch (error: HermesFailure.FenceRefusal) {
+            if (retryFenceRefusal) {
+                attach()
+                val (retryRpc, retryRuntimeId, retryProfile) = requireWritable()
+                block(retryRpc, retryRuntimeId, retryProfile)
+            } else {
+                throw error
+            }
+        }
+    }
+
     companion object {
         private const val MAX_HELD_FRAMES = 512
+
+        internal fun isSubscriptionPermissionError(error: HermesFailure.RpcError): Boolean {
+            val reason = error.data?.get("reason")?.jsonPrimitive?.contentOrNull
+            val field = error.data?.get("field")?.jsonPrimitive?.contentOrNull
+            val detail = error.data?.get("detail")?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (reason == "permission_denied" && (field == "subscription" || detail.contains("resume", ignoreCase = true))) {
+                return true
+            }
+            val msg = error.message.orEmpty()
+            return msg.contains("resume required", ignoreCase = true) ||
+                (msg.contains("permission_denied", ignoreCase = true) && msg.contains("subscription", ignoreCase = true))
+        }
 
         internal fun parseEventObject(obj: JsonObject): HermesGatewayEvent? {
             val type = obj["type"]?.jsonPrimitive?.contentOrNull ?: return null
