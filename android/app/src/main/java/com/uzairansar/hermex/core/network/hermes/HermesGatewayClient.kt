@@ -101,6 +101,16 @@ class HermesGatewayClient(
     val speaksCanonicalProtocol: Boolean
         get() = (_state.value as? ConnectionState.Ready)?.speaksCanonicalProtocol == true
 
+    val isConnected: Boolean
+        get() = _state.value is ConnectionState.Ready && webSocket != null
+
+    fun hasSubscription(profile: String?, sessionId: String): Boolean {
+        if (!isConnected) return false
+        if (!speaksCanonicalProtocol) return true
+        val key = "${profile.orEmpty()}|$sessionId"
+        return subscriptions.containsKey(key)
+    }
+
     val replayEpoch: String?
         get() = (_state.value as? ConnectionState.Ready)?.replayEpoch
 

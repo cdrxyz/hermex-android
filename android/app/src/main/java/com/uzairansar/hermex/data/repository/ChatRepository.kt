@@ -27,10 +27,13 @@ import com.uzairansar.hermex.core.model.ProfilesResponse
 import com.uzairansar.hermex.core.model.ProfileSwitchResponse
 import com.uzairansar.hermex.core.model.ProfileSummary
 import com.uzairansar.hermex.core.model.ReasoningResponse
+import com.uzairansar.hermex.core.model.SessionCompressResponse
 import com.uzairansar.hermex.core.model.SessionDetail
 import com.uzairansar.hermex.core.model.SessionMutationResponse
+import com.uzairansar.hermex.core.model.SessionRetryResponse
 import com.uzairansar.hermex.core.model.SessionStatusResponse
 import com.uzairansar.hermex.core.model.SessionSummary
+import com.uzairansar.hermex.core.model.SessionUndoResponse
 import com.uzairansar.hermex.core.model.SkillSummary
 import com.uzairansar.hermex.core.model.ToolCallGroup
 import com.uzairansar.hermex.core.model.ToolCallGroupResolver
@@ -61,6 +64,7 @@ import com.uzairansar.hermex.data.db.CachedSessionEntity
 import com.uzairansar.hermex.data.db.ServerCacheOwnership
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -74,7 +78,7 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 private const val MESSAGE_PAGE_LIMIT = 50
-private const val HERMES_STREAM_PREFIX = "hermes-stream:"
+internal const val HERMES_STREAM_PREFIX = "hermes-stream:"
 
 /**
  * Synthetic session id prefix for canonical bot chats. `bot-chat:<profile>` routes the
@@ -180,7 +184,7 @@ class ChatRepository(
                     profile = convState.profile,
                     messages = convState.messages,
                     isStreaming = convState.isRunning,
-                    activeStreamId = if (convState.isRunning) "$HERMES_STREAM_PREFIX${convState.storedSessionKey ?: sessionId}" else null,
+                    activeStreamId = if (convState.isRunning) "$HERMES_STREAM_PREFIX$sessionId" else null,
                 )
                 cacheSessionSnapshot(sessionId, detail, convState.messages, now, operationGeneration)
                 return ResultState.Data(
@@ -193,7 +197,7 @@ class ChatRepository(
                         model = convState.model,
                         modelProvider = convState.provider,
                         profile = convState.profile,
-                        activeStreamId = if (convState.isRunning) "$HERMES_STREAM_PREFIX${convState.storedSessionKey ?: sessionId}" else null,
+                        activeStreamId = if (convState.isRunning) "$HERMES_STREAM_PREFIX$sessionId" else null,
                         isStreaming = convState.isRunning,
                     ),
                 )
@@ -275,8 +279,13 @@ class ChatRepository(
                 path to mime
             }
             engine.sendPrompt(text = message, attachments = attachmentPairs)
-            val resolvedKey = engine.state.value.storedSessionKey ?: sessionId ?: return null
-            val streamId = "$HERMES_STREAM_PREFIX$resolvedKey"
+            // Keep the conversation map key (e.g. `bot-chat:<profile>` or stored session key)
+            // so `stream()` and `cancel()` always resolve the exact same engine instance.
+            val streamKey = sessionId?.takeIf { it.isNotBlank() }
+                ?: engine.state.value.storedSessionKey
+                ?: engine.state.value.runtimeSessionId
+                ?: return null
+            val streamId = "$HERMES_STREAM_PREFIX$streamKey"
             streamCacheGenerations[streamId] = operationGeneration
             return streamId
         }
@@ -297,9 +306,15 @@ class ChatRepository(
     }
 
     fun stream(streamId: String, replayAfterSeq: Int? = null): Flow<SseEvent> {
-        if (hermesSession != null && streamId.startsWith(HERMES_STREAM_PREFIX)) {
-            val sessionKey = streamId.removePrefix(HERMES_STREAM_PREFIX)
-            return streamDirectHermes(sessionKey)
+        if (hermesSession != null) {
+            if (streamId.startsWith(HERMES_STREAM_PREFIX)) {
+                val sessionKey = streamId.removePrefix(HERMES_STREAM_PREFIX)
+                return streamDirectHermes(sessionKey)
+            }
+            // Never fall through to the webui SSE client on a Direct host (no Direct cookie jar -> 401 logout).
+            return flow {
+                throw ApiError.InvalidResponse("Direct Hermes streams require a gateway stream ID.")
+            }
         }
         return sse.stream(client.streamUrl(streamId, replayAfterSeq)) { eventId ->
             streamEventIds[streamId] = eventId
@@ -472,7 +487,20 @@ class ChatRepository(
             streamCacheGenerations.remove(streamId)
         }
     }
-    suspend fun chatStreamStatus(streamId: String): SessionStatusResponse = client.chatStreamStatus(streamId)
+    suspend fun chatStreamStatus(streamId: String): SessionStatusResponse {
+        if (hermesSession != null || streamId.startsWith(HERMES_STREAM_PREFIX)) {
+            val sessionKey = streamId.removePrefix(HERMES_STREAM_PREFIX)
+            val engine = hermesConversations[sessionKey]
+            val isRunning = engine?.state?.value?.isRunning == true
+            return SessionStatusResponse(
+                active = isRunning,
+                streamId = if (isRunning) streamId else null,
+                isStreaming = isRunning,
+                error = engine?.state?.value?.errorMessage,
+            )
+        }
+        return client.chatStreamStatus(streamId)
+    }
     fun replayAfterSeq(streamId: String): Int? = SseReplayCursor.afterSeqFromEventId(streamEventIds[streamId])
     fun clearStreamCursor(streamId: String) {
         streamEventIds.remove(streamId)
@@ -527,9 +555,25 @@ class ChatRepository(
             modelProvider = model?.provider,
             profile = profile?.name,
         )
-    suspend fun compressSession(sessionId: String, focusTopic: String?) = run {
+    suspend fun compressSession(sessionId: String, focusTopic: String?): SessionCompressResponse {
         val operationGeneration = cacheOwnership.generation(serverUrl)
-        client.compressSession(sessionId, focusTopic).also { response ->
+        if (hermesSession != null) {
+            val engine = getOrCreateHermesConversation(sessionId)
+            engine.compress(focusTopic)
+            val refreshed = engine.attach()
+            val detail = SessionDetail(
+                sessionId = refreshed.storedSessionKey ?: sessionId,
+                title = refreshed.title,
+                workspace = refreshed.cwd,
+                model = refreshed.model,
+                modelProvider = refreshed.provider,
+                profile = refreshed.profile,
+                messages = refreshed.messages,
+            )
+            replaceCachedMessages(sessionId, refreshed.messages, generation = operationGeneration)
+            return SessionCompressResponse(ok = true, session = detail, focusTopic = focusTopic)
+        }
+        return client.compressSession(sessionId, focusTopic).also { response ->
             if (response.isConfirmedMutation()) {
                 response.session?.let { session ->
                     val resolvedSessionId = session.sessionId?.takeIf { it.isNotBlank() } ?: sessionId
@@ -538,11 +582,36 @@ class ChatRepository(
             }
         }
     }
-    suspend fun undoSession(sessionId: String) = client.undoSession(sessionId)
-    suspend fun retrySession(sessionId: String) = client.retrySession(sessionId)
+
+    suspend fun undoSession(sessionId: String): SessionUndoResponse {
+        if (hermesSession != null) {
+            val engine = getOrCreateHermesConversation(sessionId)
+            val reply = engine.undo()
+            val removed = reply["removed_count"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+            return SessionUndoResponse(ok = true, removedCount = removed ?: 1)
+        }
+        return client.undoSession(sessionId)
+    }
+
+    suspend fun retrySession(sessionId: String): SessionRetryResponse {
+        if (hermesSession != null) {
+            return SessionRetryResponse(
+                ok = false,
+                error = "Retrying the last turn directly is not supported on Direct Hermes hosts.",
+            )
+        }
+        return client.retrySession(sessionId)
+    }
+
     suspend fun renameSession(sessionId: String, title: String): SessionMutationResponse {
         val operationGeneration = cacheOwnership.generation(serverUrl)
-        val response = client.renameSession(sessionId, title)
+        val response = if (hermesSession != null) {
+            val engine = getOrCreateHermesConversation(sessionId)
+            val key = engine.state.value.storedSessionKey ?: sessionId
+            hermesSession.sessions.patchSessionMetadata(key, engine.state.value.profile, "title", JsonPrimitive(title))
+        } else {
+            client.renameSession(sessionId, title)
+        }
         if (response.isConfirmedMutation()) {
             cacheOwnership.writeIfCurrent(serverUrl, operationGeneration) {
                 cacheDao.updateSessionTitle(serverUrl, sessionId, title)
@@ -550,7 +619,30 @@ class ChatRepository(
         }
         return response
     }
+
     suspend fun branchSession(sessionId: String, title: String? = null, keepCount: Int? = null): SessionDuplicateResult {
+        if (hermesSession != null) {
+            val engine = getOrCreateHermesConversation(sessionId)
+            val key = engine.state.value.storedSessionKey ?: sessionId
+            val resp = hermesSession.sessions.branchSession(
+                sessionKey = key,
+                profile = engine.state.value.profile,
+                title = title,
+                expectedRevision = engine.state.value.revision,
+            )
+            val branchId = resp.sessionId?.takeIf { it.isNotBlank() }
+                ?: return SessionDuplicateResult(errorMessage = resp.error ?: "The server did not return the forked session ID.")
+            return SessionDuplicateResult(
+                session = SessionSummary(
+                    sessionId = branchId,
+                    title = title ?: resp.title,
+                    profile = engine.state.value.profile,
+                    workspace = engine.state.value.cwd,
+                    model = engine.state.value.model,
+                    modelProvider = engine.state.value.provider,
+                ),
+            )
+        }
         val response = client.branchSession(sessionId, keepCount = keepCount, title = title)
         val branchId = response.sessionId?.takeIf { it.isNotBlank() }
             ?: return SessionDuplicateResult(errorMessage = response.error ?: "The server did not return the forked session ID.")
@@ -579,6 +671,9 @@ class ChatRepository(
     }
 
     suspend fun truncateSessionSnapshot(sessionId: String, keepCount: Int): ChatSessionSnapshot {
+        if (hermesSession != null) {
+            throw ApiError.InvalidResponse("Editing or truncating earlier messages is not supported on Direct Hermes hosts.")
+        }
         val response = client.truncateSession(sessionId, keepCount)
         val session = response.session
             ?: throw ApiError.InvalidResponse("The server did not return the truncated session.")
@@ -590,6 +685,11 @@ class ChatRepository(
     }
 
     suspend fun clearSessionSnapshot(sessionId: String): ChatSessionClearResult {
+        if (hermesSession != null) {
+            return ChatSessionClearResult(
+                error = "Clearing a conversation in place is not supported on Direct Hermes hosts. Start a new chat instead.",
+            )
+        }
         val response = client.clearSession(sessionId)
         val error = response.error?.trim()?.takeIf { it.isNotBlank() }
         if (!response.isConfirmedMutation()) {
@@ -609,6 +709,36 @@ class ChatRepository(
         workspace: String?,
         model: ModelSummary?,
     ): ChatSessionConfiguration {
+        if (hermesSession != null) {
+            val engine = getOrCreateHermesConversation(sessionId)
+            val modelId = (model?.id ?: model?.name)?.trim()?.takeIf { it.isNotBlank() }
+            val provider = model?.provider?.trim().orEmpty()
+            val cleanWorkspace = workspace?.trim()?.takeIf { it.isNotBlank() }
+            var resolvedModel = engine.state.value.model ?: modelId
+            var resolvedProvider = engine.state.value.provider ?: provider.takeIf { it.isNotBlank() }
+            var resolvedWorkspace = engine.state.value.cwd ?: cleanWorkspace
+
+            val modelChanged = modelId != null && (
+                modelId != engine.state.value.model ||
+                    (provider.isNotBlank() && provider != engine.state.value.provider)
+                )
+            if (modelChanged) {
+                val reply = engine.setModel(model = modelId, provider = provider, confirm = true)
+                resolvedModel = reply["model"]?.jsonPrimitive?.contentOrNull ?: modelId
+                resolvedProvider = reply["provider"]?.jsonPrimitive?.contentOrNull
+                    ?: provider.takeIf { it.isNotBlank() }
+                    ?: engine.state.value.provider
+            }
+            if (cleanWorkspace != null && cleanWorkspace != engine.state.value.cwd && botChatProfile(sessionId) == null) {
+                engine.setWorkspace(cleanWorkspace)
+                resolvedWorkspace = engine.state.value.cwd ?: cleanWorkspace
+            }
+            return ChatSessionConfiguration(
+                workspace = resolvedWorkspace,
+                model = resolvedModel,
+                modelProvider = resolvedProvider,
+            )
+        }
         val response = client.updateSession(
             sessionId = sessionId,
             workspace = workspace?.trim()?.takeIf { it.isNotBlank() },
@@ -651,14 +781,36 @@ class ChatRepository(
         workspace: String?,
         model: ModelSummary?,
         profile: ProfileSummary?,
-    ): SessionSummary? = client.newSession(
-        NewSessionRequest(
-            workspace = workspace?.trim()?.takeIf { it.isNotBlank() },
-            model = model?.id ?: model?.name,
-            modelProvider = model?.provider,
-            profile = profile?.name,
-        ),
-    ).session
+    ): SessionSummary? {
+        if (hermesSession != null) {
+            val profileName = profile?.name?.trim()?.takeIf { it.isNotBlank() }
+            val gw = hermesSession.pool.forProfile(profileName)
+            val created = HermesRpc(gw, hermesSession.connection).sessionCreate(
+                profile = profileName,
+                cwd = workspace?.trim()?.takeIf { it.isNotBlank() },
+                model = model?.id ?: model?.name,
+                provider = model?.provider,
+            )
+            val key = created["stored_session_id"]?.jsonPrimitive?.contentOrNull
+                ?: created["session_id"]?.jsonPrimitive?.contentOrNull
+                ?: return null
+            return SessionSummary(
+                sessionId = key,
+                profile = profileName,
+                workspace = workspace?.trim()?.takeIf { it.isNotBlank() },
+                model = model?.id ?: model?.name,
+                modelProvider = model?.provider,
+            )
+        }
+        return client.newSession(
+            NewSessionRequest(
+                workspace = workspace?.trim()?.takeIf { it.isNotBlank() },
+                model = model?.id ?: model?.name,
+                modelProvider = model?.provider,
+                profile = profile?.name,
+            ),
+        ).session
+    }
 
     suspend fun approvalPending(sessionId: String): ApprovalPendingResponse {
         if (hermesSession != null) {

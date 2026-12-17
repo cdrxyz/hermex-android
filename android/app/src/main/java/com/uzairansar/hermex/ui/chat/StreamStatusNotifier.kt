@@ -61,7 +61,11 @@ class StreamStatusNotifier(private val context: Context) {
                                 }
                                 recoveryStreamId = streamId
                                 LiveStreamOwnerRegistry.acquire(serverId, sessionId, streamId, owner)
-                                if (!StreamRecoveryService.start(context, serverId, sessionId, streamId)) {
+                                // StreamRecoveryService polls legacy webui /api/chat/stream/status; Direct
+                                // Hermes streams recover via the WebSocket engine instead.
+                                if (!streamId.startsWith(com.uzairansar.hermex.data.repository.HERMES_STREAM_PREFIX) &&
+                                    !StreamRecoveryService.start(context, serverId, sessionId, streamId)
+                                ) {
                                     Toast.makeText(
                                         context,
                                         context.localizedString("Background stream recovery could not start."),
