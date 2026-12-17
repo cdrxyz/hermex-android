@@ -129,7 +129,6 @@ fun InlineHtmlPreviewCard(
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun SandboxedPreviewWebView(
     html: String,
@@ -139,7 +138,8 @@ private fun SandboxedPreviewWebView(
         modifier = modifier,
         factory = { context ->
             WebView(context).apply {
-                settings.javaScriptEnabled = true
+                settings.javaScriptEnabled = false
+                settings.blockNetworkLoads = true
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 settings.domStorageEnabled = false
@@ -147,12 +147,23 @@ private fun SandboxedPreviewWebView(
                 settings.displayZoomControls = false
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
+                    override fun shouldInterceptRequest(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                    ): android.webkit.WebResourceResponse = android.webkit.WebResourceResponse(
+                        "text/plain",
+                        "UTF-8",
+                        403,
+                        "Blocked",
+                        emptyMap(),
+                        java.io.ByteArrayInputStream(ByteArray(0)),
+                    )
                 }
-                loadDataWithBaseURL("https://hermex.local/", html, "text/html", "UTF-8", null)
+                loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
             }
         },
         update = { webView ->
-            webView.loadDataWithBaseURL("https://hermex.local/", html, "text/html", "UTF-8", null)
+            webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
         },
     )
 }

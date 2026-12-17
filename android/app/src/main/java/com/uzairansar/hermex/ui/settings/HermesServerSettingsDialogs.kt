@@ -632,7 +632,7 @@ fun MoveToHermesDialog(
     val steps = remember {
         listOf(
             "1. Upgrade hermes-agent on your host to 0.21.3 or newer (`hermes update`).",
-            "2. Start the built-in Hermes Webapp / Gateway (`hermes serve --port 8787` or enable Gateway Webapp in Hermes Desktop).",
+            "2. Start the built-in Hermes Webapp / Gateway (`hermes serve` on default port 9119, or enable Gateway Webapp in Hermes Desktop).",
             "3. In Hermex Settings -> Add Server, enter your Hermes host address directly (no hermes-webui required).",
             "4. Sign in with Password, Open LAN, or Browser PKCE sign-in, then optionally remove the legacy WebUI server entry.",
         )

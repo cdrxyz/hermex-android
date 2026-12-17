@@ -5,6 +5,9 @@
         <exclude domain="sharedpref" path="hermex_share.xml" />
         <exclude domain="sharedpref" path="hermex_chat_pending_state.xml" />
         <exclude domain="sharedpref" path="hermex_stream_recovery.xml" />
+        <exclude domain="database" path="hermex.db" />
+        <exclude domain="database" path="hermex.db-wal" />
+        <exclude domain="database" path="hermex.db-shm" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="hermex_secure.xml" />
@@ -12,5 +15,8 @@
         <exclude domain="sharedpref" path="hermex_share.xml" />
         <exclude domain="sharedpref" path="hermex_chat_pending_state.xml" />
         <exclude domain="sharedpref" path="hermex_stream_recovery.xml" />
+        <exclude domain="database" path="hermex.db" />
+        <exclude domain="database" path="hermex.db-wal" />
+        <exclude domain="database" path="hermex.db-shm" />
     </device-transfer>
 </data-extraction-rules>

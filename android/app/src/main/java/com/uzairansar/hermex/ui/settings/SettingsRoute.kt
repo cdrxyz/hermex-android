@@ -2193,7 +2193,7 @@ private fun AddServerDialog(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     label = { Text(localizedString("Server URL")) },
-                    placeholder = { Text("100.64.0.1:8787") },
+                    placeholder = { Text("100.64.0.1:9119") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     enabled = !state.isAddingServer,
                 )

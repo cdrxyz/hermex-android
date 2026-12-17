@@ -760,6 +760,35 @@ class ChatRepository(
         currentMessages: List<ChatMessage>,
     ): ChatSessionSnapshot {
         val operationGeneration = cacheOwnership.generation(serverUrl)
+        if (hermesSession != null) {
+            val engine = getOrCreateHermesConversation(sessionId)
+            val convState = engine.state.value
+            val key = convState.storedSessionKey ?: sessionId
+            val (olderMessages, hasMore) = engine.fetchHistoryPage(
+                storedKey = key,
+                profile = convState.profile,
+                limit = MESSAGE_PAGE_LIMIT,
+                offset = currentMessages.size,
+            )
+            val messages = ChatMessagePageMerger.prependOlderMessages(
+                olderMessages = olderMessages,
+                currentMessages = currentMessages,
+            )
+            val now = System.currentTimeMillis()
+            replaceCachedMessages(sessionId, messages, now, operationGeneration)
+            return ChatSessionSnapshot(
+                messages = messages,
+                hasOlderMessages = hasMore,
+                contextWindowSnapshot = convState.contextWindow,
+                title = convState.title,
+                workspace = convState.cwd,
+                model = convState.model,
+                modelProvider = convState.provider,
+                profile = convState.profile,
+                activeStreamId = if (convState.isRunning) "$HERMES_STREAM_PREFIX$sessionId" else null,
+                isStreaming = convState.isRunning,
+            )
+        }
         val session = client.session(
             id = sessionId,
             includeMessages = true,
