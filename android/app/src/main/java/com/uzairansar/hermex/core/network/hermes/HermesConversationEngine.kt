@@ -858,10 +858,23 @@ class HermesConversationEngine(
     }
 
     internal suspend fun loadLatestHistoryPages(storedKey: String, profile: String?) {
+        val (mapped, hasMore) = fetchHistoryPage(storedKey, profile, limit = 100, offset = 0)
+        _state.update { it.copy(messages = mapped, hasOlderMessages = hasMore) }
+    }
+
+    /**
+     * Fetches an older page of history messages from the gateway REST messages endpoint.
+     */
+    suspend fun fetchHistoryPage(
+        storedKey: String,
+        profile: String?,
+        limit: Int = 50,
+        offset: Int = 0,
+    ): Pair<List<ChatMessage>, Boolean> {
         val query = linkedMapOf<String, String?>(
             "order" to "latest",
-            "limit" to "100",
-            "offset" to "0",
+            "limit" to limit.toString(),
+            "offset" to offset.toString(),
             "include_compacted" to "true",
         )
         if (!profile.isNullOrBlank()) {
@@ -873,12 +886,12 @@ class HermesConversationEngine(
         ).jsonObject
         val rawMessages = response["messages"]?.jsonArray.orEmpty()
         val hasMore = response["has_more"]?.jsonPrimitive?.booleanOrNull
-            ?: (rawMessages.size >= 100)
+            ?: (rawMessages.size >= limit)
         val mapped = rawMessages.mapIndexedNotNull { idx, elem ->
             val obj = elem as? JsonObject ?: return@mapIndexedNotNull null
-            mapHistoryMessage(storedKey, idx, obj)
+            mapHistoryMessage(storedKey, offset + idx, obj)
         }
-        _state.update { it.copy(messages = mapped, hasOlderMessages = hasMore) }
+        return mapped to hasMore
     }
 
     internal fun applyEvent(event: HermesGatewayEvent, isLive: Boolean) {

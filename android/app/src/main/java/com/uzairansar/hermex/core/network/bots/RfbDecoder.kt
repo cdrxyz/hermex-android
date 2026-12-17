@@ -358,25 +358,36 @@ class RfbDecoder {
 
     private fun decodeJpegIntoFramebuffer(rx: Int, ry: Int, rw: Int, rh: Int, jpeg: ByteArray) {
         val bmp = runCatching { BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) }.getOrNull() ?: return
-        val tile = IntArray(bmp.width * bmp.height)
-        bmp.getPixels(tile, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-        bmp.recycle()
-        val copyW = minOf(rw, bmp.width)
-        val copyH = minOf(rh, bmp.height)
+        val bmpWidth = bmp.width
+        val bmpHeight = bmp.height
+        if (bmpWidth <= 0 || bmpHeight <= 0) {
+            bmp.recycle()
+            return
+        }
+        val tile = IntArray(bmpWidth * bmpHeight)
+        try {
+            bmp.getPixels(tile, 0, bmpWidth, 0, 0, bmpWidth, bmpHeight)
+        } catch (_: Throwable) {
+            return
+        } finally {
+            bmp.recycle()
+        }
+        val copyW = minOf(rw, bmpWidth)
+        val copyH = minOf(rh, bmpHeight)
         for (y in 0 until copyH) {
             val dstY = ry + y
             if (dstY !in 0 until height) continue
             for (x in 0 until copyW) {
                 val dstX = rx + x
                 if (dstX !in 0 until width) continue
-                framebuffer[dstY * width + dstX] = tile[y * copyW + x]
+                framebuffer[dstY * width + dstX] = tile[y * bmpWidth + x]
             }
         }
     }
 
     private fun resizeFramebuffer(w: Int, h: Int) {
-        width = w.coerceIn(1, 8192)
-        height = h.coerceIn(1, 8192)
+        width = w.coerceIn(1, 3840)
+        height = h.coerceIn(1, 2160)
         framebuffer = IntArray(width * height) { 0xFF000000.toInt() }
     }
 
